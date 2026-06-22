@@ -1,0 +1,130 @@
+# Trading Strategy Research & Backtest Spec — Handoff for Claude Code
+
+**Status: research / education only.** No live broker accounts, no real money, no API trading keys. Everything here runs on historical data and paper simulation. The goal is to *understand and stress-test* strategy logic, not to deploy it.
+
+**Market:** US equities / ETFs
+**Data:** Free historical (yfinance / `yfinance` Python lib). Assume daily bars to start; intraday only if a free source is available.
+
+---
+
+## 0. The honest framing (read this first)
+
+This whole exercise is built around one uncomfortable truth: **none of the six archetypes below has a verified edge.** Public strategies are public *because* they don't reliably print money — a genuine edge is worth more kept private. So the job of backtesting here is **not to confirm a strategy works — it's to try to break it.** A strategy that survives honest stress-testing is merely "not yet disproven," which is the best status any retail strategy realistically earns.
+
+Treat every promising backtest result as guilty until proven innocent. The most common ways a backtest lies to you are listed in Section 3 — build the harness to defend against them *first*, before you get attached to any equity curve.
+
+---
+
+## 1. The six archetypes (deliberately divergent)
+
+Each is a different *philosophy* about why price moves, so they fail in different regimes — which is the point. When one is bleeding, another may be working, and comparing them teaches more than any single one.
+
+### Bot 1 — Trend Following (momentum, slow)
+- **Thesis:** trends persist; ride them, cut losers fast.
+- **Core rule:** e.g. long when price > 200-day SMA *and* 50-day > 200-day (golden-cross style); exit on cross back down.
+- **Wins when:** sustained directional markets (strong bull or bear runs).
+- **Dies when:** choppy, range-bound markets — gets whipsawed, bleeds on false signals. (This is most of the time, historically.)
+
+### Bot 2 — Mean Reversion
+- **Thesis:** price overshoots and snaps back to an average.
+- **Core rule:** e.g. buy when RSI < 30 or price is N standard deviations below a moving average (Bollinger-style); sell on return to mean.
+- **Wins when:** range-bound, stable markets.
+- **Dies when:** strong trends — "oversold" keeps getting more oversold; you catch a falling knife. The exact regime where Bot 1 thrives.
+
+### Bot 3 — Breakout / Momentum (fast)
+- **Thesis:** when price breaks a key level on volume, it continues.
+- **Core rule:** e.g. enter when price closes above the 20-day high (Donchian channel) with above-average volume; trailing stop.
+- **Wins when:** volatility expansion, new-information moves.
+- **Dies when:** false breakouts in quiet markets — lots of small losses ("death by a thousand cuts").
+
+### Bot 4 — Pairs / Statistical Arbitrage (market-neutral)
+- **Thesis:** two correlated assets (e.g. two ETFs in the same sector) drift apart temporarily, then re-converge.
+- **Core rule:** find a cointegrated pair; when the spread diverges beyond a threshold, short the rich one / long the cheap one; close on convergence.
+- **Wins when:** the historical relationship holds; relatively market-direction-agnostic.
+- **Dies when:** the relationship *breaks* (regime change, one company's fundamentals shift) — the spread never reconverges and you sit in a losing position indefinitely.
+
+### Bot 5 — Volatility-Targeted Allocation (risk-based, not signal-based)
+- **Thesis:** don't predict direction — control *risk*. Size positions inversely to volatility.
+- **Core rule:** hold a broad ETF (e.g. SPY) but scale exposure up when realized volatility is low and down when it's high; can blend with a trend filter.
+- **Wins when:** smooths returns, reduces drawdowns vs buy-and-hold; robust because it makes fewer predictions.
+- **Dies when:** rarely "dies," but lags raw buy-and-hold in calm bull markets and can de-risk right before a sharp recovery (selling the bottom).
+
+### Bot 6 — ML Signal (the seductive, dangerous one)
+- **Thesis:** a model learns patterns in features (returns, volume, indicators) that predict next-period direction.
+- **Core rule:** train a classifier (logistic regression → gradient boosting) on engineered features; trade on its predicted probability.
+- **Wins when:** ...rarely, honestly, on free daily data.
+- **Dies when:** **overfitting.** This is the archetype *most* likely to show a gorgeous backtest and fail completely live. Include it specifically so the cross-examination can demonstrate *how* it fools you — it's the best teacher of why the rest of Section 3 matters.
+
+---
+
+## 2. The cross-examination (holding them accountable)
+
+This is the "discuss and hold them accountable" part you wanted — run as honest analysis, not theatre.
+
+| | Predicts direction? | Best regime | Worst regime | Main failure mode |
+|---|---|---|---|---|
+| 1 Trend | Yes | Trending | Choppy | Whipsaw |
+| 2 Mean-rev | Yes | Range-bound | Trending | Falling knife |
+| 3 Breakout | Yes | Vol expansion | Quiet | False breakouts |
+| 4 Pairs | No (relative) | Stable correlations | Regime break | Spread never reconverges |
+| 5 Vol-target | No | Most | Calm bull | Lags / de-risks at bottoms |
+| 6 ML | Claims to | (claims all) | Reality | Overfitting / look-ahead |
+
+**Key accountability questions to force each bot to answer in the report:**
+1. What *specific market condition* makes you lose money, and how often has that condition occurred historically?
+2. What's your worst peak-to-trough drawdown in the backtest, and would a real person actually hold through it?
+3. How many trades did your result depend on? (If the whole edge is 3 lucky trades, it's noise.)
+4. How sensitive are you to your parameters? (If changing the SMA from 200 to 190 destroys returns, you're overfit.)
+5. After realistic fees + slippage, do you still beat just buying and holding SPY? (The honest benchmark almost everything fails to beat.)
+
+Bots 1 and 2 are natural opposites; 4 and 5 are the "humble" ones that don't bet on direction; 6 is the cautionary tale. The most useful output is not "which won" but "*under what conditions* each won and lost."
+
+---
+
+## 3. Backtesting plan (the part that actually matters)
+
+> Build this harness **before** trusting any result. The integrity of the harness matters more than the cleverness of any strategy.
+
+### 3a. Anti-lying defenses (non-negotiable)
+- **No look-ahead bias:** at bar *t*, the bot may only use data available *at or before* the close of *t*. Lagging signals by one bar is the usual fix. This is the #1 silent killer.
+- **Transaction costs:** model commission (can be ~$0 retail) **and slippage** (assume a few basis points per trade minimum). Free backtests that ignore this look great and are fiction.
+- **Survivorship bias:** if testing a basket, use tickers that existed at the start, not today's survivors. For single liquid ETFs (SPY, QQQ) this is less acute — prefer those early on.
+- **Out-of-sample / walk-forward:** split data into train and test. Tune parameters on the train slice, then evaluate *once* on the untouched test slice. For Bot 6 especially, use walk-forward validation — anything else and you're measuring memorization, not skill.
+
+### 3b. Benchmark
+Every bot is measured against **buy-and-hold SPY**, net of costs. "Beat the market" is the bar. Most won't. That's a *finding*, not a failure.
+
+### 3c. Metrics to compute (per bot)
+- Total return & CAGR
+- **Sharpe ratio** (risk-adjusted — the one that matters most)
+- **Max drawdown** (the one that decides if you could stomach it)
+- Win rate & average win/loss ratio
+- Number of trades (sample size sanity check)
+- Parameter-sensitivity sweep (re-run across a range; stable = trustworthy, fragile = overfit)
+
+### 3d. Suggested tooling for Claude Code
+- `yfinance` — free historical data
+- `pandas` / `numpy` — data handling and vectorized signals
+- `vectorbt` *or* `backtesting.py` — purpose-built backtest engines that handle a lot of the bias traps for you (prefer over hand-rolling the loop, which is error-prone)
+- `matplotlib` — equity curves and drawdown plots
+- `scikit-learn` — only for Bot 6
+- Optional orchestration (CrewAI / AutoGen) if you genuinely want 6 separate agents each owning a strategy — but note this is organizational sugar; the backtest engine does the real work.
+
+---
+
+## 4. Suggested build order for Claude Code
+
+1. **Harness first.** Data loader + cost model + walk-forward splitter + metrics + SPY benchmark. Test it on a dummy "always long" strategy to confirm it reproduces buy-and-hold.
+2. **Bots 1, 2, 3** (rule-based, simplest). Run, compare, write up the regime analysis.
+3. **Bot 5** (vol-targeting) — teaches risk-based thinking.
+4. **Bot 4** (pairs) — needs cointegration testing; more involved.
+5. **Bot 6** (ML) **last and most skeptically** — explicitly demonstrate overfitting by showing train vs test performance gap.
+6. **Final report:** the accountability table from Section 2, filled in with *actual* backtest numbers, plus the honest verdict on each.
+
+---
+
+## 5. The guardrail, restated
+
+This produces **knowledge and code**, not a money machine. A backtest that looks profitable is a hypothesis, not a result — and the gap between backtest and live performance is where almost all retail traders lose. Keep it on paper. If any of this ever tempts a jump to live trading, the right next step is *more* skepticism, smaller size than feels reasonable, and a long stretch of paper-trading the live signal first — not connecting a key.
+
+The most valuable thing you can build here isn't a winning bot. It's a reliable bullshit detector for trading strategies — including your own.
