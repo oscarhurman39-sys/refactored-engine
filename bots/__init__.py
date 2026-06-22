@@ -1,3 +1,3 @@
-from . import bot1_trend, bot2_meanrev, bot3_breakout
+from . import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead
 
-__all__ = ["bot1_trend", "bot2_meanrev", "bot3_breakout"]
+__all__ = ["bot1_trend", "bot2_meanrev", "bot3_breakout", "bot4_pead"]

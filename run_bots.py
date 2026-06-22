@@ -26,7 +26,7 @@ from harness.multi_asset import build_asset_universe, run_multi_asset, flag_sing
 from harness.significance import permutation_pvalue, bootstrap_sharpe_ci, print_significance_report
 from harness.gate import honesty_gate, print_gate_report
 
-from bots import bot1_trend, bot2_meanrev, bot3_breakout
+from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +187,18 @@ def main() -> None:
     )
 
     # -----------------------------------------------------------------------
+    # Bot 4 — PEAD (earnings surprise drift)
+    # -----------------------------------------------------------------------
+    verdicts["Bot 4 PEAD(5d,5%)"] = _run_one_bot(
+        label        = "Bot 4 — PEAD (earnings drift, 5-day hold, 5% threshold)",
+        strategy_fn  = lambda d: bot4_pead.signal(d, hold_days=5, threshold=0.05),
+        data         = data,
+        bah_result   = bah_result,
+        sweep_fn     = bot4_pead.sweep,
+        leakage_label= "Bot4",
+    )
+
+    # -----------------------------------------------------------------------
     # Summary comparison
     # -----------------------------------------------------------------------
     _print_header("Summary — all bots vs Buy-and-Hold [SYNTHETIC DATA]")
@@ -197,6 +209,7 @@ def main() -> None:
         ("Bot 1 SMA 50/200",   lambda d: bot1_trend.signal(d, fast=50, slow=200)),
         ("Bot 2 RSI(14,30,50)",lambda d: bot2_meanrev.signal(d, period=14, entry_thresh=30, exit_thresh=50)),
         ("Bot 3 Donchian(20)", lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0)),
+        ("Bot 4 PEAD(5d,5%)",  lambda d: bot4_pead.signal(d, hold_days=5, threshold=0.05)),
     ]
 
     print(f"\n  {'Strategy':<22}  {'CAGR':>7}  {'Sharpe':>7}  {'MaxDD':>7}  "
