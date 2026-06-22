@@ -10,6 +10,7 @@ from .costs import CostModel, ATRCostModel, make_atr_cost_model, compute_atr_fra
 from .metrics import compute_metrics, print_metrics
 from .splitter import train_test_split, WalkForwardSplitter
 from .engine import Backtest, BacktestResult
+from .gate import honesty_gate, print_gate_report, GateReport, expected_max_sharpe
 
 __all__ = [
     "load_ohlcv",
@@ -31,4 +32,8 @@ __all__ = [
     "WalkForwardSplitter",
     "Backtest",
     "BacktestResult",
+    "honesty_gate",
+    "print_gate_report",
+    "GateReport",
+    "expected_max_sharpe",
 ]
