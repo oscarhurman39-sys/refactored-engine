@@ -24,6 +24,7 @@ from harness import (
 from harness.leakage import assert_no_lookahead, LeakageError
 from harness.multi_asset import build_asset_universe, run_multi_asset, flag_single_asset_edge
 from harness.significance import permutation_pvalue, bootstrap_sharpe_ci, print_significance_report
+from harness.gate import honesty_gate, print_gate_report
 
 from bots import bot1_trend, bot2_meanrev, bot3_breakout
 
@@ -117,6 +118,12 @@ def _run_one_bot(
     print(f"  Beats BAH on {n_beats}/{n_assets} synthetic assets.")
     print(f"  {msg}")
 
+    # 6. Honesty gate — the final cross-examination (uses the sweep above)
+    report = honesty_gate(result, data, strategy_fn,
+                          cost_model=DEFAULT_COST, sweep_df=sw)
+    print_gate_report(label, report)
+    return report.verdict
+
 
 def _sweep_axes(sw: pd.DataFrame) -> tuple[str, str]:
     """Return (row_col, col_col) for the sensitivity grid."""
@@ -141,10 +148,12 @@ def main() -> None:
     # Buy-and-hold benchmark
     bah_result = Backtest(data, _always_long, cost_model=DEFAULT_COST, label="BAH").run()
 
+    verdicts: dict[str, str] = {}
+
     # -----------------------------------------------------------------------
     # Bot 1 — Trend Following
     # -----------------------------------------------------------------------
-    _run_one_bot(
+    verdicts["Bot 1 SMA 50/200"] = _run_one_bot(
         label        = "Bot 1 — Trend Following (SMA 50/200 crossover)",
         strategy_fn  = lambda d: bot1_trend.signal(d, fast=50, slow=200),
         data         = data,
@@ -156,7 +165,7 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # Bot 2 — Mean Reversion
     # -----------------------------------------------------------------------
-    _run_one_bot(
+    verdicts["Bot 2 RSI(14,30,50)"] = _run_one_bot(
         label        = "Bot 2 — Mean Reversion (RSI 14, entry<30, exit>50)",
         strategy_fn  = lambda d: bot2_meanrev.signal(d, period=14, entry_thresh=30, exit_thresh=50),
         data         = data,
@@ -168,7 +177,7 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # Bot 3 — Breakout
     # -----------------------------------------------------------------------
-    _run_one_bot(
+    verdicts["Bot 3 Donchian(20)"] = _run_one_bot(
         label        = "Bot 3 — Breakout (20-day Donchian + 2× ATR trailing stop)",
         strategy_fn  = lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0),
         data         = data,
@@ -190,20 +199,24 @@ def main() -> None:
         ("Bot 3 Donchian(20)", lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0)),
     ]
 
-    print(f"\n  {'Strategy':<26}  {'CAGR':>7}  {'Sharpe':>7}  {'MaxDD':>7}  {'Trades':>7}  {'vs BAH':>7}")
-    print("  " + "-" * 68)
+    print(f"\n  {'Strategy':<22}  {'CAGR':>7}  {'Sharpe':>7}  {'MaxDD':>7}  "
+          f"{'Trades':>7}  {'vs BAH':>7}  {'Verdict':<20}")
+    print("  " + "-" * 86)
     for name, fn in bots:
         r = Backtest(data, fn, cost_model=DEFAULT_COST, label=name).run()
         m = r.metrics
         delta = m["sharpe"] - bah_sharpe
         sign = "+" if delta >= 0 else ""
+        verdict = verdicts.get(name, "—")
         print(
-            f"  {name:<26}  {m['cagr']:>7.2%}  {m['sharpe']:>7.3f}  "
+            f"  {name:<22}  {m['cagr']:>7.2%}  {m['sharpe']:>7.3f}  "
             f"{m['max_drawdown']:>7.2%}  {int(m['num_trades']):>7d}  "
-            f"{sign}{delta:>6.3f}"
+            f"{sign}{delta:>6.3f}  {verdict:<20}"
         )
 
-    print(f"\n  [SYNTHETIC DATA — for educational/research use only]\n")
+    print(f"\n  Verdict scale (harshest wins): "
+          f"insufficient-sample > cost-fragile > noise > promising")
+    print(f"  [SYNTHETIC DATA — for educational/research use only]\n")
 
 
 if __name__ == "__main__":
