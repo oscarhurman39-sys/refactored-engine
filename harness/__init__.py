@@ -1,6 +1,11 @@
 from .data import load_ohlcv, generate_synthetic_ohlcv, load_or_generate
 from .holdout import HoldOut
 from .leakage import assert_no_lookahead, audit_normalization, LeakageError
+from .multi_asset import (
+    build_asset_universe, run_multi_asset,
+    flag_single_asset_edge, print_multi_asset_report,
+    SYNTHETIC_ASSETS,
+)
 from .costs import CostModel, ATRCostModel, make_atr_cost_model, compute_atr_frac, ZERO_COST, DEFAULT_COST
 from .metrics import compute_metrics, print_metrics
 from .splitter import train_test_split, WalkForwardSplitter
