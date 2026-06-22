@@ -39,9 +39,18 @@ class BacktestResult:
     equity: pd.Series
     positions: pd.Series          # after 1-bar lag
     daily_returns_net: pd.Series
+    cost_series: pd.Series        # per-bar cost fraction (inspectable for drag calc)
     trades: pd.DataFrame
     metrics: dict
     label: str = ""
+
+    @property
+    def total_cost_drag(self) -> float:
+        """
+        Cumulative cost drag as a fraction of starting capital.
+        Sum of per-bar cost fractions — comparable to total_return.
+        """
+        return float(self.cost_series.sum())
 
 
 def _build_trades(positions: pd.Series, daily_returns_net: pd.Series) -> pd.DataFrame:
@@ -166,6 +175,7 @@ class Backtest:
             equity=equity,
             positions=positions,
             daily_returns_net=strategy_returns,
+            cost_series=costs,
             trades=trades,
             metrics=m,
             label=self.label,
