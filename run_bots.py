@@ -26,7 +26,7 @@ from harness.multi_asset import build_asset_universe, run_multi_asset, flag_sing
 from harness.significance import permutation_pvalue, bootstrap_sharpe_ci, print_significance_report
 from harness.gate import honesty_gate, print_gate_report
 
-from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead
+from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +199,53 @@ def main() -> None:
     )
 
     # -----------------------------------------------------------------------
+    # Bot 5 — Volatility Targeting
+    # -----------------------------------------------------------------------
+    verdicts["Bot 5 VT(10%,20d)"] = _run_one_bot(
+        label        = "Bot 5 — Volatility Targeting (target=10%, window=20)",
+        strategy_fn  = lambda d: bot5_voltarget.signal(d, target_vol=0.10, window=20),
+        data         = data,
+        bah_result   = bah_result,
+        sweep_fn     = bot5_voltarget.sweep,
+        leakage_label= "Bot5",
+    )
+
+    # -----------------------------------------------------------------------
+    # Bot 6 — Statistical Arbitrage (pairs on synthetic co-integrated assets)
+    # -----------------------------------------------------------------------
+    _print_header("Bot 6 — Statistical Arbitrage (pairs, synthetic co-integrated data)")
+
+    # NOTE: This bot requires co-integrated data. We generate a synthetic
+    # co-integrated pair here. If harness/realistic_data.py exists and has
+    # generate_cointegrated_pair(), use it. Otherwise fall back to two
+    # independent GBM assets (which will show no edge — that's honest).
+    try:
+        from harness.realistic_data import generate_cointegrated_pair
+        pair_a, pair_b = generate_cointegrated_pair(n_days=2000, seed=99)
+        pair_label = "co-integrated pair (SYNTHETIC)"
+    except ImportError:
+        from harness.data import generate_synthetic_ohlcv
+        pair_a = generate_synthetic_ohlcv(n_days=2000, seed=200)
+        pair_b = generate_synthetic_ohlcv(n_days=2000, seed=201)
+        pair_label = "INDEPENDENT GBM pair (no real edge — realistic_data.py missing)"
+
+    print(f"\n  Pair data: {pair_label}")
+    print(f"  {len(pair_a)} bars  {pair_a.index[0].date()} → {pair_a.index[-1].date()}")
+
+    result_a, result_b, comb = bot6_pairs.run_pairs_backtest(
+        pair_a, pair_b, cost_model=DEFAULT_COST, label="Pairs"
+    )
+
+    print(f"\n  {'Metric':<22}  {'Leg A':>10}  {'Leg B':>10}  {'Combined':>10}")
+    print(f"  {'-'*56}")
+    for key, label_str in [("sharpe", "Sharpe"), ("cagr", "CAGR"), ("max_drawdown", "MaxDD")]:
+        print(f"  {label_str:<22}  {result_a.metrics[key]:>10.3f}  {result_b.metrics[key]:>10.3f}  {comb[key]:>10.3f}")
+    print(f"  {'Num Trades (A)':<22}  {result_a.metrics['num_trades']:>10.0f}")
+
+    sw6 = bot6_pairs.sweep(pair_a, pair_b)
+    _print_sweep_grid(sw6, "window", "entry_z")
+
+    # -----------------------------------------------------------------------
     # Summary comparison
     # -----------------------------------------------------------------------
     _print_header("Summary — all bots vs Buy-and-Hold [SYNTHETIC DATA]")
@@ -210,6 +257,7 @@ def main() -> None:
         ("Bot 2 RSI(14,30,50)",lambda d: bot2_meanrev.signal(d, period=14, entry_thresh=30, exit_thresh=50)),
         ("Bot 3 Donchian(20)", lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0)),
         ("Bot 4 PEAD(5d,5%)",  lambda d: bot4_pead.signal(d, hold_days=5, threshold=0.05)),
+        ("Bot 5 VT(10%,20d)",  lambda d: bot5_voltarget.signal(d, target_vol=0.10, window=20)),
     ]
 
     print(f"\n  {'Strategy':<22}  {'CAGR':>7}  {'Sharpe':>7}  {'MaxDD':>7}  "
@@ -227,6 +275,7 @@ def main() -> None:
             f"{sign}{delta:>6.3f}  {verdict:<20}"
         )
 
+    print(f"\n  Bot 6 (Pairs / Stat-Arb): see dedicated section above — uses separate co-integrated data.")
     print(f"\n  Verdict scale (harshest wins): "
           f"insufficient-sample > cost-fragile > noise > promising")
     print(f"  [SYNTHETIC DATA — for educational/research use only]\n")
