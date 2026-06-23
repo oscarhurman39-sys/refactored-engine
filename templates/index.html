@@ -111,6 +111,23 @@
     .sb-kpi  { font-size:10px; text-align:right; }
     .sb-kpi.pos { color:var(--green); }
     .sb-kpi.neg { color:var(--red); }
+    /* market ticker inside sidebar */
+    #sb-mkt { border-bottom:1px solid var(--border); padding:8px 0 4px; }
+    #sb-mkt-head { padding:0 13px 6px; font-size:9px; letter-spacing:2px; color:var(--muted); }
+    .mkt-row {
+      display:flex; align-items:center; gap:6px;
+      padding:5px 13px; font-size:10px;
+      transition:background .15s;
+    }
+    .mkt-row:hover { background:rgba(255,255,255,.03); }
+    .mkt-sym   { width:52px; color:var(--muted); letter-spacing:.5px; flex-shrink:0; }
+    .mkt-price { flex:1; font-weight:700; color:var(--text); }
+    .mkt-chg   { font-size:9px; font-weight:700; letter-spacing:.5px; }
+    .mkt-chg.pos { color:var(--green); }
+    .mkt-chg.neg { color:var(--red); }
+    .mkt-chg.flat{ color:var(--muted); }
+    #sb-mkt-age { padding:2px 13px 6px; font-size:8px; color:var(--muted); opacity:.6; }
+
     #sb-foot {
       padding:11px 13px; border-top:1px solid var(--border);
       font-size:9px; color:var(--muted); letter-spacing:.5px;
@@ -317,6 +334,14 @@
 <!-- Sidebar -->
 <div id="sidebar">
   <div id="sb-head">AGENTS <button id="sb-close">✕</button></div>
+
+  <!-- Live market data -->
+  <div id="sb-mkt">
+    <div id="sb-mkt-head">MARKET</div>
+    <div id="sb-mkt-rows"><div style="padding:6px 13px;font-size:9px;color:var(--muted)">fetching…</div></div>
+    <div id="sb-mkt-age"></div>
+  </div>
+
   <div id="sb-rows"></div>
   <div id="sb-foot">
     <div class="sb-stat">BEST CAGR   <span class="sb-stat-v" id="sbf-cagr">—</span></div>
@@ -882,6 +907,51 @@ function toast(msg, type='t-info', duration=4000) {
 }
 
 /* ═══════════════════════════════
+   LIVE MARKET QUOTES  (polls /api/quotes every 5 min)
+═══════════════════════════════ */
+
+const SYM_LABELS = { 'GLD':'GLD', 'SPY':'SPY', 'BTC-USD':'BTC', 'XRP-USD':'XRP', '^VIX':'VIX' };
+
+async function fetchMarket() {
+  try {
+    const r = await fetch('/api/quotes');
+    if (!r.ok) return;
+    const q = await r.json();
+    renderMarket(q);
+  } catch (_) { /* network unavailable — keep stale display */ }
+}
+
+function renderMarket(q) {
+  const cont = document.getElementById('sb-mkt-rows');
+  const age  = document.getElementById('sb-mkt-age');
+  if (!cont) return;
+
+  const rows = Object.entries(q).map(([sym, d]) => {
+    const label = SYM_LABELS[sym] ?? sym;
+    const price = d.price != null
+      ? (d.price < 10 ? d.price.toFixed(4) : d.price.toFixed(2))
+      : '—';
+    const chg   = d.change_pct ?? 0;
+    const chgStr = (chg > 0 ? '+' : '') + chg.toFixed(2) + '%';
+    const cls   = Math.abs(chg) < 0.01 ? 'flat' : chg > 0 ? 'pos' : 'neg';
+    return `<div class="mkt-row">
+      <span class="mkt-sym">${label}</span>
+      <span class="mkt-price">${d.price != null ? '$'+price : '—'}</span>
+      <span class="mkt-chg ${cls}">${d.price != null ? chgStr : '—'}</span>
+    </div>`;
+  }).join('');
+
+  cont.innerHTML = rows || '<div style="padding:6px 13px;font-size:9px;color:var(--muted)">unavailable</div>';
+
+  const now = new Date();
+  if (age) age.textContent = `15-min delayed · ${now.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}`;
+
+  // update log strip briefly
+  const gld = q['GLD'];
+  if (gld?.price) setLog(`GLD $${gld.price.toFixed(2)}  ${gld.change_pct>=0?'+':''}${gld.change_pct.toFixed(2)}%  · data updated`);
+}
+
+/* ═══════════════════════════════
    SIDEBAR
 ═══════════════════════════════ */
 let sidebarOpen = true;
@@ -1116,6 +1186,11 @@ function init() {
     badgesEl.appendChild(d);
   });
   animate();
+
+  // initial market fetch + refresh every 5 minutes
+  fetchMarket();
+  setInterval(fetchMarket, 5 * 60 * 1000);
+
   setTimeout(()=>{ const lo=document.getElementById('loading'); lo.classList.add('out'); setTimeout(()=>lo.remove(),600); }, 1700);
 }
 

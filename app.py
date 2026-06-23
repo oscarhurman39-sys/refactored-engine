@@ -10,12 +10,14 @@ from __future__ import annotations
 import math
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 import pandas as pd
+import yfinance as yf
 from flask import Flask, jsonify, render_template, request
 
 from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
@@ -38,6 +40,54 @@ def _safe(v: float, decimals: int = 4) -> float:
     if not math.isfinite(v):
         return 0.0
     return round(v, decimals)
+
+
+# ---------------------------------------------------------------------------
+# Live market quotes  (cached 5 min — Yahoo Finance free data is 15-min delayed)
+# ---------------------------------------------------------------------------
+
+_QUOTE_TICKERS = ["GLD", "SPY", "BTC-USD", "XRP-USD", "^VIX"]
+_quote_cache:   dict  = {}
+_quote_ts:      float = 0.0
+_QUOTE_TTL:     int   = 300  # seconds
+
+
+def _fetch_quotes() -> dict:
+    global _quote_cache, _quote_ts
+    now = time.time()
+    if now - _quote_ts < _QUOTE_TTL and _quote_cache:
+        return _quote_cache
+
+    result: dict = {}
+    try:
+        raw = yf.download(
+            " ".join(_QUOTE_TICKERS),
+            period="5d",
+            interval="1d",
+            progress=False,
+            auto_adjust=True,
+        )
+        closes = raw["Close"] if "Close" in raw.columns else raw.xs("Close", axis=1, level=0)
+        for sym in _QUOTE_TICKERS:
+            try:
+                col   = closes[sym].dropna()
+                price = float(col.iloc[-1])
+                prev  = float(col.iloc[-2]) if len(col) >= 2 else price
+                chg   = (price - prev) / prev * 100 if prev else 0.0
+                result[sym] = {
+                    "price":      round(price, 4),
+                    "change_pct": round(chg, 3),
+                    "prev_close": round(prev, 4),
+                }
+            except Exception:
+                result[sym] = {"price": None, "change_pct": 0.0, "prev_close": None}
+    except Exception:
+        # Network unavailable or rate-limited — return stale cache or empty
+        return _quote_cache or {}
+
+    _quote_cache = result
+    _quote_ts    = now
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +180,12 @@ BOTS = {
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/quotes")
+def api_quotes():
+    """Live market quotes for GLD, SPY, BTC-USD, XRP-USD, VIX. Cached 5 min."""
+    return jsonify(_fetch_quotes())
 
 
 @app.route("/api/bots")
