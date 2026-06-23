@@ -1,700 +1,1357 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta name="theme-color" content="#030806">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Money Printer">
-<link rel="manifest" href="/static/manifest.json">
-<title>Money Printer</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<style>
-:root {
-  --bg:    #030806;
-  --bg2:   #050d08;
-  --room:  #07120a;
-  --door:  #0b1e0e;
-  --bdr:   #143318;
-  --green: #00ff41;
-  --g2:    #00c832;
-  --g3:    #006618;
-  --amber: #ffb000;
-  --red:   #ff3333;
-  --txt:   #6fff8a;
-  --txt2:  #2d6638;
-  --txt3:  #0f2a18;
-  --mono:  'Courier New','Menlo',monospace;
-}
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-body{
-  background:var(--bg);color:var(--txt);
-  font-family:var(--mono);
-  height:100dvh;overflow:hidden;
-  display:flex;flex-direction:column;
-}
-body::after{
-  content:'';position:fixed;inset:0;z-index:9999;pointer-events:none;
-  background:repeating-linear-gradient(0deg,transparent 0px,transparent 2px,rgba(0,0,0,.055) 2px,rgba(0,0,0,.055) 3px);
-}
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Money Printer</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#04080f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
-/* ── HEADER ── */
-header{
-  background:rgba(3,8,6,.98);
-  border-bottom:1px solid var(--bdr);
-  padding:8px 14px 6px;flex-shrink:0;
-}
-.h-row{display:flex;align-items:center;justify-content:space-between}
-.logo{display:flex;align-items:center;gap:9px}
-.logo-icon{
-  width:34px;height:34px;
-  background:linear-gradient(135deg,#005a16,var(--green));
-  clip-path:polygon(50% 0%,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);
-  display:flex;align-items:center;justify-content:center;
-  font-size:16px;font-weight:900;color:#000;
-  box-shadow:0 0 18px rgba(0,255,65,.45);
-}
-.logo-name{font-size:16px;font-weight:900;letter-spacing:3px;color:var(--green);text-shadow:0 0 14px rgba(0,255,65,.5)}
-.logo-sub{font-size:7px;color:var(--txt2);letter-spacing:4px;margin-top:1px}
-.sys-on{display:flex;align-items:center;gap:5px;font-size:8px;color:var(--g2);letter-spacing:1px}
-.sys-dot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 7px var(--green);animation:blink 2.2s ease-in-out infinite}
-@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
-.source-bar{display:flex;gap:5px;margin-top:7px}
-.pill{
-  padding:3px 10px;border-radius:20px;font-size:9px;font-weight:700;
-  border:1px solid var(--bdr);color:var(--txt2);cursor:pointer;
-  transition:all .2s;letter-spacing:.8px;background:var(--room);
-  font-family:var(--mono);
-}
-.pill.active{border-color:var(--green);color:var(--green);background:rgba(0,255,65,.08);box-shadow:0 0 8px rgba(0,255,65,.15)}
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* ── TICKER ── */
-.ticker{
-  font-family:var(--mono);font-size:8px;color:var(--g2);
-  padding:3px 0;border-bottom:1px solid var(--bdr);
-  background:rgba(0,255,65,.02);letter-spacing:.5px;overflow:hidden;flex-shrink:0;
-}
-.ticker-inner{display:inline-block;white-space:nowrap;animation:scroll-t 55s linear infinite;padding-left:100%}
-@keyframes scroll-t{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+    :root {
+      --bg:      #04080f;
+      --surface: rgba(6, 14, 30, 0.94);
+      --border:  rgba(60, 120, 255, 0.13);
+      --green:   #00e676;
+      --yellow:  #ffcc00;
+      --red:     #ff3355;
+      --blue:    #40a0ff;
+      --text:    #c4d4ee;
+      --muted:   rgba(140, 170, 210, 0.45);
+      --panel-w: 390px;
+    }
 
-/* ── VAULT GRID ── */
-.vault-grid{
-  flex:1;display:grid;
-  grid-template-columns:1fr 1fr;
-  grid-template-rows:1fr auto 1fr 1fr;
-  gap:3px;padding:3px;
-  overflow:hidden;min-height:0;
-}
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      font-family: 'Courier New', monospace;
+      color: var(--text);
+    }
 
-/* ── VAULT ROOM ── */
-.vault-room{
-  position:relative;overflow:hidden;
-  background:var(--room);
-  border:1px solid var(--bdr);
-  border-radius:3px;cursor:pointer;
-  transition:border-color .35s,box-shadow .35s;
-}
-.vault-room:active{transform:scale(.97)}
+    /* ── Canvas full-screen ──────────────────────────────── */
+    #c { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
 
-.vault-room.running{
-  border-color:var(--amber);
-  animation:amber-pulse 1.4s ease-in-out infinite;
-}
-@keyframes amber-pulse{
-  0%,100%{box-shadow:0 0 8px rgba(255,176,0,.2),inset 0 0 14px rgba(255,176,0,.04)}
-  50%{box-shadow:0 0 22px rgba(255,176,0,.4),inset 0 0 22px rgba(255,176,0,.09)}
-}
-.vault-room.verdict-promising{border-color:var(--green);box-shadow:0 0 16px rgba(0,255,65,.28)}
-.vault-room.verdict-noise,.vault-room.verdict-cost-fragile,.vault-room.verdict-insufficient-sample{border-color:var(--amber);box-shadow:0 0 10px rgba(255,176,0,.18)}
-.vault-room.verdict-failing{border-color:var(--red);box-shadow:0 0 12px rgba(255,51,51,.22)}
+    /* CSS2D label layer */
+    #lr { position: fixed; inset: 0; pointer-events: none; }
 
-@keyframes res-flash{0%{filter:brightness(3)}100%{filter:brightness(1)}}
-.vault-room.flashing{animation:res-flash .35s ease-out}
+    /* ── Header bar ─────────────────────────────────────── */
+    #bar {
+      position: fixed; top: 0; left: 0; right: 0; height: 50px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      display: flex; align-items: center;
+      padding: 0 14px; gap: 10px;
+      z-index: 100;
+    }
+    #logo {
+      font-size: 13px; font-weight: 900; letter-spacing: 3px;
+      color: var(--green); text-shadow: 0 0 16px var(--green);
+      white-space: nowrap;
+    }
+    #gstats {
+      display: flex; gap: 14px; align-items: center;
+      font-size: 10px; color: var(--muted); letter-spacing: .5px;
+    }
+    .gs { display: flex; gap: 4px; align-items: center; }
+    .gs-val { color: var(--text); font-weight: 700; }
+    #badges { display: flex; gap: 5px; align-items: center; margin-left: 4px; }
+    .bdg {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #1a2a3a; transition: all .3s;
+      cursor: pointer; position: relative;
+    }
+    .bdg::after {
+      content: attr(title);
+      position: absolute; bottom: 120%; left: 50%; transform: translateX(-50%);
+      background: #0a1428; border: 1px solid var(--border);
+      border-radius: 4px; padding: 3px 7px;
+      font-size: 9px; white-space: nowrap; opacity: 0; pointer-events: none;
+      transition: opacity .2s;
+    }
+    .bdg:hover::after { opacity: 1; }
+    .bdg.running { background: var(--blue);  box-shadow: 0 0 7px var(--blue);  animation: blink 1s infinite; }
+    .bdg.done    { background: var(--green); box-shadow: 0 0 7px var(--green); }
+    .bdg.error   { background: var(--red);   box-shadow: 0 0 7px var(--red);   }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
 
-/* ── VAULT DOOR ── */
-.vault-door{
-  position:absolute;inset:0;display:flex;z-index:5;
-}
-.door-panel{
-  flex:1;
-  background:linear-gradient(180deg,#0d2210 0%,#091809 100%);
-  border:1px solid #1a3a1e;
-  position:relative;overflow:hidden;
-  transition:transform .42s cubic-bezier(.25,.46,.45,.94);
-  display:flex;align-items:center;justify-content:center;
-}
-/* Rivet lines on door */
-.door-panel::before,.door-panel::after{
-  content:'';position:absolute;
-  background:rgba(0,255,65,.08);
-}
-.door-panel::before{left:4px;right:4px;top:5px;height:1px}
-.door-panel::after{left:4px;right:4px;bottom:5px;height:1px}
-.door-label{
-  font-size:9px;font-weight:700;color:var(--txt2);
-  letter-spacing:1px;text-align:center;line-height:1.6;
-}
-.door-standby{font-size:7px;color:var(--txt3);letter-spacing:1px}
+    .spacer { flex: 1; }
 
-.vault-room.running  .door-panel:first-child,
-.vault-room.done     .door-panel:first-child{transform:translateX(-100%)}
-.vault-room.running  .door-panel:last-child,
-.vault-room.done     .door-panel:last-child{transform:translateX(100%)}
+    #src {
+      background: rgba(255,255,255,.04);
+      border: 1px solid var(--border); border-radius: 5px;
+      color: var(--text); font-family: inherit; font-size: 11px;
+      padding: 5px 8px; cursor: pointer;
+    }
+    #src option { background: #0a1420; }
 
-/* ── ROOM INTERIOR ── */
-.room-inner{
-  position:absolute;inset:0;
-  display:flex;flex-direction:column;
-  align-items:center;justify-content:center;
-  padding:6px 4px;gap:3px;z-index:1;
-}
-.room-id{
-  position:absolute;top:5px;left:7px;
-  font-size:7px;color:var(--txt2);letter-spacing:1px;
-}
-.status-light{
-  position:absolute;top:6px;right:7px;
-  width:5px;height:5px;border-radius:50%;
-  background:var(--g3);transition:background .3s,box-shadow .3s;
-}
-.vault-room.running     .status-light{background:var(--amber);box-shadow:0 0 7px var(--amber);animation:blink .9s ease-in-out infinite}
-.vault-room.verdict-promising .status-light{background:var(--green);box-shadow:0 0 7px var(--green)}
-.vault-room.verdict-noise .status-light,.vault-room.verdict-cost-fragile .status-light,.vault-room.verdict-insufficient-sample .status-light{background:var(--amber);box-shadow:0 0 5px var(--amber)}
-.vault-room.verdict-failing .status-light{background:var(--red);box-shadow:0 0 7px var(--red)}
+    #btn-all {
+      background: linear-gradient(135deg,#00cc55,#009933);
+      border: none; border-radius: 7px;
+      color: #000; font-family: inherit;
+      font-size: 11px; font-weight: 900; letter-spacing: 1px;
+      padding: 8px 16px; cursor: pointer;
+      box-shadow: 0 0 16px rgba(0,200,80,.35);
+      white-space: nowrap; transition: all .2s;
+    }
+    #btn-all:hover  { box-shadow: 0 0 26px rgba(0,200,80,.65); }
+    #btn-all:active { transform: scale(.97); }
+    #btn-all:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
 
-.room-emoji{font-size:24px;line-height:1;animation:none}
-.vault-room.running .room-emoji{animation:op-work 1s ease-in-out infinite}
-@keyframes op-work{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.08)}}
+    /* ── Back / zoom-out button ─────────────────────────── */
+    #btn-back {
+      position: fixed; top: 60px; left: 14px;
+      display: none;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 7px; color: var(--muted);
+      font-family: inherit; font-size: 10px; letter-spacing: 1px;
+      padding: 7px 13px; cursor: pointer;
+      backdrop-filter: blur(12px); z-index: 100;
+      transition: all .2s;
+    }
+    #btn-back:hover { color: var(--blue); border-color: var(--blue); }
 
-.room-name{font-size:7px;font-weight:700;color:var(--txt2);letter-spacing:1.5px;text-align:center}
+    /* ── Collapsible sidebar ────────────────────────────── */
+    #sidebar {
+      position: fixed; top: 50px; left: 0;
+      width: 220px; height: calc(100vh - 50px - 32px);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      z-index: 90;
+      transform: translateX(0);
+      transition: transform .3s cubic-bezier(.4,0,.2,1);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    #sidebar.collapsed { transform: translateX(-220px); }
+    #sb-toggle {
+      position: fixed; top: 62px; left: 10px;
+      z-index: 95; display: none; /* shown via js after sidebar collapses */
+    }
 
-/* Equalizer (visible while running) */
-.room-eq{
-  display:none;align-items:flex-end;gap:2px;height:18px;margin-top:2px;
-}
-.vault-room.running .room-eq{display:flex}
-.eq-b{
-  width:3px;background:var(--amber);border-radius:1px;
-  animation:eq .65s ease-in-out infinite;transform-origin:bottom;
-}
-.eq-b:nth-child(1){height:5px;animation-delay:0s}
-.eq-b:nth-child(2){height:10px;animation-delay:.1s}
-.eq-b:nth-child(3){height:16px;animation-delay:.2s}
-.eq-b:nth-child(4){height:10px;animation-delay:.3s}
-.eq-b:nth-child(5){height:5px;animation-delay:.4s}
-@keyframes eq{0%,100%{transform:scaleY(.25);opacity:.35}50%{transform:scaleY(1);opacity:1}}
+    #sb-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 9px; letter-spacing: 2px; color: var(--muted);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #sb-close {
+      background: none; border: none; color: var(--muted);
+      cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px;
+    }
+    #sb-close:hover { color: var(--text); }
 
-/* Result (visible after done) */
-.room-result{display:none;flex-direction:column;align-items:center;gap:3px;margin-top:3px}
-.vault-room.done .room-result{display:flex}
-.vault-room.done .room-eq{display:none}
+    #sb-rows { flex: 1; overflow-y: auto; padding: 6px 0; }
+    .sb-row {
+      padding: 9px 14px; cursor: pointer;
+      border-left: 2px solid transparent;
+      transition: all .15s; display: flex; align-items: center; gap: 9px;
+    }
+    .sb-row:hover { background: rgba(255,255,255,.03); }
+    .sb-row.active { border-left-color: var(--blue); background: rgba(60,130,255,.06); }
+    .sb-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+    .sb-name { font-size: 11px; font-weight: 700; letter-spacing: .5px; }
+    .sb-cagr { font-size: 10px; margin-left: auto; }
+    .sb-cagr.pos { color: var(--green); }
+    .sb-cagr.neg { color: var(--red); }
 
-.res-sharpe{font-size:14px;font-weight:900;letter-spacing:1px;text-shadow:0 0 10px currentColor}
-.verdict-promising .res-sharpe{color:var(--green)}
-.verdict-noise .res-sharpe,.verdict-cost-fragile .res-sharpe,.verdict-insufficient-sample .res-sharpe{color:var(--amber)}
-.verdict-failing .res-sharpe{color:var(--red)}
+    #sb-foot {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 9px; color: var(--muted); letter-spacing: 1px;
+    }
+    .sb-stat { display: flex; justify-content: space-between; margin-bottom: 5px; }
+    .sb-stat-val { color: var(--text); font-weight: 700; }
 
-.res-badge{
-  font-size:6px;font-weight:700;letter-spacing:1.5px;
-  padding:2px 6px;border-radius:2px;border:1px solid currentColor;
-  text-transform:uppercase;
-}
-.verdict-promising .res-badge{color:var(--green);background:rgba(0,255,65,.1)}
-.verdict-noise .res-badge,.verdict-cost-fragile .res-badge,.verdict-insufficient-sample .res-badge{color:var(--amber);background:rgba(255,176,0,.1)}
-.verdict-failing .res-badge{color:var(--red);background:rgba(255,51,51,.1)}
+    /* ── Detail drawer / modal ──────────────────────────── */
+    #panel {
+      position: fixed; top: 50px; right: calc(-1 * var(--panel-w));
+      width: var(--panel-w); height: calc(100vh - 50px);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      backdrop-filter: blur(22px);
+      z-index: 200;
+      transition: right .35s cubic-bezier(.4,0,.2,1);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    #panel.open { right: 0; }
 
-/* ── COMMAND CORE ── */
-.vault-core{
-  grid-column:1/-1;
-  background:linear-gradient(180deg,#060f08 0%,#040b06 100%);
-  border:1px solid var(--bdr);border-radius:3px;
-  display:flex;align-items:center;justify-content:space-between;
-  padding:7px 14px;position:relative;overflow:hidden;
-  flex-shrink:0;
-}
-.vault-core::before{
-  content:'';position:absolute;
-  top:50%;left:50%;transform:translate(-50%,-50%);
-  width:100px;height:100px;border-radius:50%;
-  background:radial-gradient(circle,rgba(0,255,65,.07) 0%,transparent 70%);
-  pointer-events:none;
-}
-.core-info{display:flex;flex-direction:column;gap:2px}
-.core-title{font-size:10px;font-weight:900;color:var(--green);letter-spacing:3px}
-.core-sub{font-size:7px;color:var(--txt2);letter-spacing:2px}
-.core-rings{position:relative;width:40px;height:40px;flex-shrink:0}
-.ring{
-  position:absolute;inset:0;border-radius:50%;
-  border:1px solid rgba(0,255,65,.15);
-  animation:spin 8s linear infinite;
-}
-.ring:nth-child(2){inset:7px;animation-duration:5s;animation-direction:reverse;border-color:rgba(0,255,65,.1)}
-.ring:nth-child(3){inset:14px;animation-duration:3s;border-color:rgba(0,255,65,.25)}
-.core-dot{
-  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-  width:7px;height:7px;border-radius:50%;
-  background:var(--green);box-shadow:0 0 10px var(--green);
-  animation:blink 2s ease-in-out infinite;
-}
-@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+    /* panel header */
+    #ph {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: flex-start; gap: 10px;
+    }
+    #ph-dot { width: 11px; height: 11px; border-radius: 3px; flex-shrink:0; margin-top:3px; }
+    #ph-name { font-size: 13px; font-weight: 900; letter-spacing: 1px; line-height:1.25; }
+    #ph-sub  { font-size: 10px; color: var(--muted); margin-top: 2px; }
+    #ph-badge {
+      margin-left:auto; font-size: 9px; letter-spacing: 1.5px;
+      padding: 3px 7px; border-radius: 4px;
+      background: rgba(255,255,255,.06); white-space:nowrap;
+    }
+    #ph-close {
+      background: none; border: none; color: var(--muted);
+      font-size: 17px; cursor: pointer; padding: 0 4px; line-height:1;
+    }
+    #ph-close:hover { color: var(--text); }
 
-.print-btn{
-  background:rgba(0,255,65,.07);border:1px solid var(--g2);
-  color:var(--green);font-family:var(--mono);
-  font-size:11px;font-weight:700;letter-spacing:2px;
-  padding:8px 16px;border-radius:3px;cursor:pointer;
-  transition:all .2s;text-shadow:0 0 8px rgba(0,255,65,.5);
-}
-.print-btn:active{background:rgba(0,255,65,.18);transform:scale(.95)}
+    /* metric grid */
+    #metrics {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 1px; background: var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .mc { background: var(--bg); padding: 12px 14px; }
+    .ml { font-size: 9px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+    .mv { font-size: 17px; font-weight: 900; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    .neu { color: var(--text); }
 
-/* ── TELEMETRY LOG ── */
-.tele-log{
-  flex-shrink:0;height:60px;overflow-y:auto;
-  background:var(--bg2);border-top:1px solid var(--bdr);
-  padding:4px 10px;scrollbar-width:none;
-}
-.tele-log::-webkit-scrollbar{display:none}
-.log-line{padding:1px 0;display:flex;gap:6px;align-items:baseline;font-size:8px}
-.log-ts{color:var(--txt3);flex-shrink:0}
-.log-tag{color:var(--g2);flex-shrink:0;font-weight:700}
-.log-msg{color:var(--txt2)}
-.log-msg.good{color:var(--green)}
-.log-msg.warn{color:var(--amber)}
-.log-msg.bad{color:var(--red)}
+    /* honesty gates */
+    #gates-row {
+      display: flex; gap: 5px; align-items: center;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 9px; color: var(--muted); letter-spacing: .5px;
+    }
+    .gate { width: 30px; height: 5px; border-radius: 2px; background: #1a2a3a; transition: all .3s; }
+    .gate.pass { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .gate.fail { background: var(--red); }
+    #verdict-lbl { margin-left:auto; font-size: 10px; letter-spacing:1px; font-weight:700; }
+    .v-good { color: var(--green); }
+    .v-warn { color: var(--yellow); }
+    .v-bad  { color: var(--red); }
 
-/* ── STATUS STRIP ── */
-.status-strip{
-  flex-shrink:0;display:flex;gap:2px;padding:4px;
-  background:rgba(3,8,6,.99);border-top:1px solid var(--bdr);
-  overflow-x:auto;scrollbar-width:none;
-}
-.status-strip::-webkit-scrollbar{display:none}
-.s-chip{
-  flex:1;min-width:50px;padding:3px 4px;border-radius:2px;
-  border:1px solid var(--bdr);background:var(--room);
-  display:flex;flex-direction:column;align-items:center;gap:1px;
-}
-.s-name{font-size:6px;color:var(--txt2);letter-spacing:.5px;text-align:center}
-.s-val{font-size:9px;font-weight:700;color:var(--txt3)}
-.s-chip.running .s-val{color:var(--amber);animation:blink .7s ease-in-out infinite}
-.s-chip.promising .s-val{color:var(--green)}
-.s-chip.noise .s-val,.s-chip.cost-fragile .s-val,.s-chip.insufficient-sample .s-val{color:var(--amber)}
-.s-chip.failing .s-val{color:var(--red)}
+    /* equity chart */
+    #chart-wrap {
+      flex:1; padding: 12px 14px 6px;
+      display: flex; flex-direction: column; gap: 5px; min-height: 0;
+    }
+    .chart-lbl { font-size: 9px; color: var(--muted); letter-spacing:1px; text-transform:uppercase; }
+    #eq-chart  { flex:1; min-height: 0; }
 
-/* ── NOTE BAR ── */
-.note-bar{
-  flex-shrink:0;background:rgba(3,8,6,.99);
-  border-top:1px solid var(--bdr);
-  padding:3px 14px;font-size:7px;color:var(--txt3);
-  text-align:center;letter-spacing:1px;
-}
+    /* log */
+    #dlog {
+      height: 106px;
+      border-top: 1px solid var(--border);
+      padding: 8px 14px; overflow-y: auto;
+      font-size: 10px; color: var(--muted); line-height: 1.7;
+    }
+    #dlog div::before { content:'› '; }
 
-/* ── DRAWER ── */
-.drawer-overlay{
-  position:fixed;inset:0;z-index:100;
-  background:rgba(0,0,0,.75);
-  display:none;align-items:flex-end;
-  backdrop-filter:blur(4px);
-}
-.drawer-overlay.open{display:flex}
-.drawer{
-  width:100%;background:#040c06;
-  border-top:1px solid var(--g3);border-radius:10px 10px 0 0;
-  padding-bottom:env(safe-area-inset-bottom);
-  transform:translateY(100%);
-  transition:transform .35s cubic-bezier(.25,.46,.45,.94);
-  max-height:88dvh;overflow-y:auto;
-}
-.drawer-overlay.open .drawer{transform:translateY(0)}
-.drawer-handle{width:36px;height:3px;border-radius:2px;background:var(--bdr);margin:10px auto 0}
-.drawer-hdr{
-  display:flex;justify-content:space-between;align-items:center;
-  padding:12px 16px 8px;border-bottom:1px solid var(--bdr);
-}
-.drawer-title{font-size:10px;font-weight:700;letter-spacing:2px;color:var(--green)}
-.drawer-close{
-  background:none;border:1px solid var(--bdr);color:var(--txt2);
-  font-family:var(--mono);font-size:9px;padding:4px 8px;border-radius:2px;cursor:pointer;
-}
-.metrics-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--bdr);margin:8px}
-.m-cell{background:var(--room);padding:10px 12px}
-.m-lbl{font-size:7px;color:var(--txt2);letter-spacing:1px;margin-bottom:3px}
-.m-val{font-size:17px;font-weight:900;color:var(--green)}
-.gates-row{display:flex;gap:8px;padding:8px 14px;flex-wrap:wrap}
-.gate{display:flex;align-items:center;gap:5px;font-size:8px;color:var(--txt2);letter-spacing:.5px}
-.gate-dot{width:7px;height:7px;border-radius:50%;background:var(--txt3)}
-.gate-dot.pass{background:var(--green);box-shadow:0 0 5px var(--green)}
-.gate-dot.fail{background:var(--red)}
-.chart-wrap{padding:8px;height:160px;position:relative}
-</style>
+    /* actions */
+    #dacts {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      display: flex; gap: 7px;
+    }
+    .abtn {
+      flex:1; padding: 9px;
+      border-radius: 6px; border: 1px solid var(--border);
+      background: rgba(255,255,255,.03);
+      color: var(--text); font-family: inherit;
+      font-size: 10px; letter-spacing: 1px;
+      cursor: pointer; text-transform: uppercase; transition: all .2s;
+    }
+    .abtn:hover { border-color: var(--blue); color: var(--blue); }
+    .abtn.pri {
+      background: linear-gradient(135deg,#00aa44,#008833);
+      border-color: transparent; color: #000; font-weight: 900;
+    }
+    .abtn.pri:hover { box-shadow: 0 0 14px rgba(0,180,70,.45); }
+
+    /* ── CSS2D station labels ─────────────────────────── */
+    .slbl {
+      background: rgba(4, 8, 15, 0.84);
+      border: 1px solid rgba(60,120,255,.16);
+      border-radius: 6px; padding: 4px 9px;
+      font-family: 'Courier New', monospace;
+      pointer-events: none; white-space: nowrap;
+      backdrop-filter: blur(6px);
+    }
+    .slbl-name { font-size: 11px; font-weight: 900; letter-spacing: .5px; }
+    .slbl-st   { font-size: 9px; opacity: .65; margin-top: 1px; }
+
+    /* ── Result bubble (clickable) ───────────────────── */
+    .sbub {
+      background: rgba(4, 8, 15, 0.94);
+      border: 1px solid;
+      border-radius: 8px; padding: 7px 11px;
+      font-family: 'Courier New', monospace;
+      pointer-events: all; cursor: pointer;
+      white-space: nowrap; min-width: 128px;
+      backdrop-filter: blur(12px);
+      animation: bubIn .22s ease-out;
+    }
+    .sbub-h { font-size: 9px; opacity: .5; margin-bottom: 3px; }
+    .sbub-v { font-size: 13px; font-weight: 900; }
+    @keyframes bubIn { from{opacity:0;transform:translateY(6px) scale(.93)} to{opacity:1;transform:none} }
+
+    /* ── Log strip ───────────────────────────────────── */
+    #logbar {
+      position: fixed; bottom:0; left:0; right:0; height:32px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      display: flex; align-items: center;
+      padding: 0 14px; gap: 8px;
+      font-size: 10px; color: var(--muted); z-index: 100;
+      overflow: hidden;
+    }
+    #lb-dot { width:6px; height:6px; border-radius:50%; background:var(--green); flex-shrink:0; animation:blink 2s infinite; }
+    #lb-txt { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+
+    /* ── Loading screen ──────────────────────────────── */
+    #loading {
+      position: fixed; inset:0; z-index:999;
+      background: var(--bg);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      transition: opacity .5s;
+    }
+    #loading.out { opacity:0; pointer-events:none; }
+    .ld-logo { font-size:19px; letter-spacing:5px; font-weight:900; color:var(--green); text-shadow:0 0 22px var(--green); }
+    .ld-sub  { font-size:10px; letter-spacing:3px; color:var(--muted); }
+    .ld-bar  { width:180px; height:2px; background:rgba(0,230,118,.14); border-radius:1px; overflow:hidden; }
+    .ld-fill { height:100%; background:var(--green); animation:ldfl 1.4s ease-out forwards; }
+    @keyframes ldfl { from{width:0} to{width:100%} }
+
+    /* ── Responsive ──────────────────────────────────── */
+    @media (max-width:600px) {
+      :root { --panel-w: 100vw; }
+      #sidebar { display: none; }
+      #gstats  { display: none; }
+    }
+  </style>
 </head>
 <body>
 
-<header>
-  <div class="h-row">
-    <div class="logo">
-      <div class="logo-icon">$</div>
-      <div>
-        <div class="logo-name">MONEY PRINTER</div>
-        <div class="logo-sub">MAKING IT RAIN</div>
-      </div>
-    </div>
-    <div class="sys-on"><div class="sys-dot"></div>ONLINE</div>
-  </div>
-  <div class="source-bar">
-    <div class="pill active" onclick="switchSource('gld',this)">GLD REAL</div>
-    <div class="pill" onclick="switchSource('garch',this)">GARCH</div>
-    <div class="pill" onclick="switchSource('synthetic',this)">GBM</div>
-  </div>
-</header>
-
-<div class="ticker">
-  <div class="ticker-inner">MONEY PRINTER ONLINE ·· 6 OPERATIVES STANDING BY ·· TAP VAULT ROOM TO ACTIVATE ·· TAP CORE TO PRINT ALL ·· RESEARCH USE ONLY ·· NO LIVE TRADING ·· HISTORICAL DATA ONLY ··</div>
+<!-- Loading -->
+<div id="loading">
+  <div class="ld-logo">MONEY PRINTER</div>
+  <div class="ld-sub">BOOTING TRADING FLOOR</div>
+  <div class="ld-bar"><div class="ld-fill"></div></div>
 </div>
 
-<div class="vault-grid">
+<!-- Three.js canvas -->
+<canvas id="c"></canvas>
 
-  <div class="vault-room" id="room-bot1" onclick="handleTap('bot1')">
-    <div class="vault-door">
-      <div class="door-panel"><div class="door-label">V-001<br><span class="door-standby">STANDBY</span></div></div>
-      <div class="door-panel"></div>
-    </div>
-    <div class="room-inner">
-      <div class="room-id">V-001</div><div class="status-light"></div>
-      <div class="room-emoji">📈</div>
-      <div class="room-name">SMA TREND</div>
-      <div class="room-eq"><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div></div>
-      <div class="room-result">
-        <div class="res-sharpe" id="rs-bot1">—</div>
-        <div class="res-badge" id="rv-bot1">—</div>
-      </div>
-    </div>
+<!-- ── Header ───────────────────────────────────────────── -->
+<div id="bar">
+  <div id="logo">MONEY PRINTER</div>
+
+  <div id="gstats">
+    <div class="gs">ACTIVE <span class="gs-val" id="gs-active">0</span></div>
+    <div class="gs">DONE <span class="gs-val" id="gs-done">0</span></div>
+    <div class="gs">WIN <span class="gs-val" id="gs-win">—</span></div>
   </div>
 
-  <div class="vault-room" id="room-bot2" onclick="handleTap('bot2')">
-    <div class="vault-door">
-      <div class="door-panel"><div class="door-label">V-002<br><span class="door-standby">STANDBY</span></div></div>
-      <div class="door-panel"></div>
-    </div>
-    <div class="room-inner">
-      <div class="room-id">V-002</div><div class="status-light"></div>
-      <div class="room-emoji">🔄</div>
-      <div class="room-name">RSI REV</div>
-      <div class="room-eq"><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div></div>
-      <div class="room-result">
-        <div class="res-sharpe" id="rs-bot2">—</div>
-        <div class="res-badge" id="rv-bot2">—</div>
-      </div>
-    </div>
-  </div>
+  <div id="badges"></div>
 
-  <!-- COMMAND CORE — spans both columns -->
-  <div class="vault-core">
-    <div class="core-info">
-      <div class="core-title">COMMAND</div>
-      <div class="core-sub">PRINT ALL OPERATIVES</div>
-    </div>
-    <div class="core-rings">
-      <div class="ring"></div><div class="ring"></div><div class="ring"></div>
-      <div class="core-dot"></div>
-    </div>
-    <button class="print-btn" onclick="runAll()">PRINT&nbsp;$</button>
-  </div>
+  <div class="spacer"></div>
 
-  <div class="vault-room" id="room-bot3" onclick="handleTap('bot3')">
-    <div class="vault-door">
-      <div class="door-panel"><div class="door-label">V-003<br><span class="door-standby">STANDBY</span></div></div>
-      <div class="door-panel"></div>
-    </div>
-    <div class="room-inner">
-      <div class="room-id">V-003</div><div class="status-light"></div>
-      <div class="room-emoji">🚀</div>
-      <div class="room-name">BREAKOUT</div>
-      <div class="room-eq"><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div></div>
-      <div class="room-result">
-        <div class="res-sharpe" id="rs-bot3">—</div>
-        <div class="res-badge" id="rv-bot3">—</div>
-      </div>
-    </div>
-  </div>
+  <select id="src">
+    <option value="gld">GLD Daily</option>
+    <option value="garch">GARCH Synth</option>
+    <option value="synthetic">Synthetic</option>
+  </select>
 
-  <div class="vault-room" id="room-bot4" onclick="handleTap('bot4')">
-    <div class="vault-door">
-      <div class="door-panel"><div class="door-label">V-004<br><span class="door-standby">STANDBY</span></div></div>
-      <div class="door-panel"></div>
-    </div>
-    <div class="room-inner">
-      <div class="room-id">V-004</div><div class="status-light"></div>
-      <div class="room-emoji">📊</div>
-      <div class="room-name">PEAD</div>
-      <div class="room-eq"><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div></div>
-      <div class="room-result">
-        <div class="res-sharpe" id="rs-bot4">—</div>
-        <div class="res-badge" id="rv-bot4">—</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="vault-room" id="room-bot5" onclick="handleTap('bot5')">
-    <div class="vault-door">
-      <div class="door-panel"><div class="door-label">V-005<br><span class="door-standby">STANDBY</span></div></div>
-      <div class="door-panel"></div>
-    </div>
-    <div class="room-inner">
-      <div class="room-id">V-005</div><div class="status-light"></div>
-      <div class="room-emoji">⚖️</div>
-      <div class="room-name">VOL TARGET</div>
-      <div class="room-eq"><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div></div>
-      <div class="room-result">
-        <div class="res-sharpe" id="rs-bot5">—</div>
-        <div class="res-badge" id="rv-bot5">—</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="vault-room" id="room-bot6" onclick="handleTap('bot6')">
-    <div class="vault-door">
-      <div class="door-panel"><div class="door-label">V-006<br><span class="door-standby">STANDBY</span></div></div>
-      <div class="door-panel"></div>
-    </div>
-    <div class="room-inner">
-      <div class="room-id">V-006</div><div class="status-light"></div>
-      <div class="room-emoji">⚡</div>
-      <div class="room-name">STAT ARB</div>
-      <div class="room-eq"><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div><div class="eq-b"></div></div>
-      <div class="room-result">
-        <div class="res-sharpe" id="rs-bot6">—</div>
-        <div class="res-badge" id="rv-bot6">—</div>
-      </div>
-    </div>
-  </div>
-
+  <button id="btn-all">▶ PRINT $$$</button>
 </div>
 
-<div class="tele-log" id="tele-log">
-  <div class="log-line"><span class="log-ts">[--:--:--]</span><span class="log-tag">[SYS]</span><span class="log-msg">MONEY PRINTER ONLINE · ALL OPERATIVES STANDING BY</span></div>
-  <div class="log-line"><span class="log-ts">[--:--:--]</span><span class="log-tag">[SYS]</span><span class="log-msg">6 VAULTS REGISTERED · SELECT SOURCE · TAP TO ACTIVATE</span></div>
-</div>
+<!-- Back / zoom out -->
+<button id="btn-back">← OVERVIEW</button>
 
-<div class="status-strip">
-  <div class="s-chip" id="chip-bot1"><div class="s-name">SMA</div><div class="s-val" id="cv-bot1">—</div></div>
-  <div class="s-chip" id="chip-bot2"><div class="s-name">RSI</div><div class="s-val" id="cv-bot2">—</div></div>
-  <div class="s-chip" id="chip-bot3"><div class="s-name">BKT</div><div class="s-val" id="cv-bot3">—</div></div>
-  <div class="s-chip" id="chip-bot4"><div class="s-name">PEAD</div><div class="s-val" id="cv-bot4">—</div></div>
-  <div class="s-chip" id="chip-bot5"><div class="s-name">VOL</div><div class="s-val" id="cv-bot5">—</div></div>
-  <div class="s-chip" id="chip-bot6"><div class="s-name">ARB</div><div class="s-val" id="cv-bot6">—</div></div>
-</div>
-
-<div class="note-bar">RESEARCH / EDUCATION ONLY · NO LIVE TRADING · HISTORICAL DATA</div>
-
-<!-- Drawer -->
-<div class="drawer-overlay" id="drawer-overlay" onclick="maybeClose(event)">
-  <div class="drawer">
-    <div class="drawer-handle"></div>
-    <div class="drawer-hdr">
-      <div class="drawer-title" id="drawer-title">OPERATIVE REPORT</div>
-      <button class="drawer-close" onclick="closeDrawer()">CLOSE ✕</button>
-    </div>
-    <div class="metrics-grid">
-      <div class="m-cell"><div class="m-lbl">SHARPE</div><div class="m-val" id="m-sharpe">—</div></div>
-      <div class="m-cell"><div class="m-lbl">CAGR</div><div class="m-val" id="m-cagr">—</div></div>
-      <div class="m-cell"><div class="m-lbl">MAX DRAWDOWN</div><div class="m-val" id="m-dd">—</div></div>
-      <div class="m-cell"><div class="m-lbl">WIN RATE</div><div class="m-val" id="m-wr">—</div></div>
-      <div class="m-cell"><div class="m-lbl">TRADES</div><div class="m-val" id="m-tr">—</div></div>
-      <div class="m-cell"><div class="m-lbl">BAH SHARPE</div><div class="m-val" id="m-bah">—</div></div>
-    </div>
-    <div class="gates-row">
-      <div class="gate"><div class="gate-dot" id="g1"></div>G1: Beats BAH</div>
-      <div class="gate"><div class="gate-dot" id="g2"></div>G2: Cost Robust</div>
-      <div class="gate"><div class="gate-dot" id="g3"></div>G3: Stable Params</div>
-      <div class="gate"><div class="gate-dot" id="g4"></div>G4: Sample Size</div>
-    </div>
-    <div class="chart-wrap"><canvas id="equity-chart"></canvas></div>
+<!-- ── Collapsible sidebar ─────────────────────────────── -->
+<div id="sidebar">
+  <div id="sb-head">
+    AGENTS
+    <button id="sb-close" title="Collapse sidebar">✕</button>
+  </div>
+  <div id="sb-rows"><!-- filled by JS --></div>
+  <div id="sb-foot">
+    <div class="sb-stat">BEST CAGR   <span class="sb-stat-val" id="sbf-cagr">—</span></div>
+    <div class="sb-stat">BEST SHARPE <span class="sb-stat-val" id="sbf-sharpe">—</span></div>
+    <div class="sb-stat">GATES PASS  <span class="sb-stat-val" id="sbf-gates">—</span></div>
   </div>
 </div>
 
-<script>
+<!-- ── Detail drawer ──────────────────────────────────── -->
+<div id="panel">
+  <div id="ph">
+    <div id="ph-dot"></div>
+    <div>
+      <div id="ph-name">—</div>
+      <div id="ph-sub">—</div>
+    </div>
+    <div id="ph-badge">IDLE</div>
+    <button id="ph-close">✕</button>
+  </div>
+
+  <div id="metrics">
+    <div class="mc"><div class="ml">CAGR</div><div class="mv neu" id="m-cagr">—</div></div>
+    <div class="mc"><div class="ml">Sharpe</div><div class="mv neu" id="m-sharpe">—</div></div>
+    <div class="mc"><div class="ml">Max DD</div><div class="mv neu" id="m-dd">—</div></div>
+    <div class="mc"><div class="ml">Win Rate</div><div class="mv neu" id="m-wr">—</div></div>
+    <div class="mc"><div class="ml">Trades</div><div class="mv neu" id="m-trades">—</div></div>
+    <div class="mc"><div class="ml">vs B&amp;H</div><div class="mv neu" id="m-vs">—</div></div>
+  </div>
+
+  <div id="gates-row">
+    <span>GATES</span>
+    <div class="gate" id="g1" title="Sharpe > 0.5"></div>
+    <div class="gate" id="g2" title="CAGR > B&H"></div>
+    <div class="gate" id="g3" title="Max DD < 25%"></div>
+    <div class="gate" id="g4" title="Win Rate > 40%"></div>
+    <span id="verdict-lbl">—</span>
+  </div>
+
+  <div id="chart-wrap">
+    <div class="chart-lbl">Equity Curve</div>
+    <canvas id="eq-chart"></canvas>
+  </div>
+
+  <div id="dlog"><div style="color:var(--muted);list-style:none">Run backtest to see results.</div></div>
+
+  <div id="dacts">
+    <button class="abtn pri" id="d-run">▶ RUN</button>
+    <button class="abtn" id="d-reset">↺ RESET</button>
+  </div>
+</div>
+
+<!-- ── Log strip ──────────────────────────────────────── -->
+<div id="logbar">
+  <div id="lb-dot"></div>
+  <div id="lb-txt">SYSTEM READY · ALL AGENTS STANDING BY</div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three":          "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/":  "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+/* ═══════════════════════════════════════════════════════════════
+   CONFIG — mirrors Flask BOTS dict
+═══════════════════════════════════════════════════════════════ */
+
 const BOTS = {
-  bot1:{name:'SMA TREND',  full:'SMA Crossover 50/200'},
-  bot2:{name:'RSI REV',    full:'RSI Mean Reversion'},
-  bot3:{name:'BREAKOUT',   full:'Donchian Breakout 20d'},
-  bot4:{name:'PEAD',       full:'Post-Earnings Drift'},
-  bot5:{name:'VOL TARGET', full:'Volatility Targeting 10%'},
-  bot6:{name:'STAT ARB',   full:'Statistical Arbitrage'},
+  bot1: { name:'SMA TREND',  full:'SMA Crossover 50/200',       strategy:'Trend Following',  cssColor:'#4fc3f7', hex:0x4fc3f7, col:0, row:0 },
+  bot2: { name:'RSI REV',    full:'RSI Mean Reversion',          strategy:'Mean Reversion',   cssColor:'#69f0ae', hex:0x69f0ae, col:1, row:0 },
+  bot3: { name:'BREAKOUT',   full:'Donchian 20d + ATR Stop',     strategy:'Breakout',         cssColor:'#ffcc02', hex:0xffcc02, col:2, row:0 },
+  bot4: { name:'PEAD',       full:'Post-Earnings Drift',         strategy:'Earnings Drift',   cssColor:'#ce93d8', hex:0xce93d8, col:0, row:1 },
+  bot5: { name:'VOL TARGET', full:'Volatility Targeting 10%',   strategy:'Risk Parity',      cssColor:'#ff8a65', hex:0xff8a65, col:1, row:1 },
+  bot6: { name:'STAT ARB',   full:'Statistical Arb (Pairs)',     strategy:'Pairs Trading',    cssColor:'#40c4ff', hex:0x40c4ff, col:2, row:1 },
 };
 
-let src = 'gld';
-let states = {};   // idle | running | done | error
-let results = {};
-let eqChart = null;
+const ST = {
+  color: { idle:'#1a2d40', running:'#2277ff', done:'#00bb55', error:'#ff2244' },
+  label: { idle:'IDLE',    running:'ANALYZING', done:'COMPLETE', error:'ERROR' },
+};
 
-Object.keys(BOTS).forEach(id => states[id] = 'idle');
-const $ = id => document.getElementById(id);
+/* ═══════════════════════════════════════════════════════════════
+   ZUSTAND-STYLE STORE (lightweight, no dependency needed)
+═══════════════════════════════════════════════════════════════ */
 
-function ts() {
-  const n = new Date();
-  return `[${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}:${String(n.getSeconds()).padStart(2,'0')}]`;
+const store = (() => {
+  const subs = [];
+  let _state = {
+    bots: Object.fromEntries(Object.keys(BOTS).map(id => [id, {
+      id, state:'idle', result:null, pnl:0, lastSignal:null, log:[],
+    }])),
+    source: 'gld',
+  };
+
+  return {
+    get: () => _state,
+    getBot: id => _state.bots[id],
+    set(fn) { _state = fn(_state); subs.forEach(cb => cb(_state)); },
+    subscribe(cb) { subs.push(cb); return () => { const i = subs.indexOf(cb); if (i>=0) subs.splice(i,1); }; },
+    setBot(id, patch) {
+      this.set(s => ({
+        ...s,
+        bots: { ...s.bots, [id]: { ...s.bots[id], ...patch } },
+      }));
+    },
+  };
+})();
+
+/* ═══════════════════════════════════════════════════════════════
+   THREE.JS SCENE
+═══════════════════════════════════════════════════════════════ */
+
+const canvas = document.getElementById('c');
+const scene  = new THREE.Scene();
+scene.background = new THREE.Color(0x04080f);
+scene.fog = new THREE.FogExp2(0x030710, 0.016);
+
+/* ── Isometric orthographic camera ── */
+const FRUSTUM = 15;
+let aspect = innerWidth / innerHeight;
+const camera = new THREE.OrthographicCamera(
+  -FRUSTUM*aspect/2,  FRUSTUM*aspect/2,
+   FRUSTUM/2,        -FRUSTUM/2,
+  0.1, 300
+);
+camera.position.set(14, 12, 14);
+camera.lookAt(0, 0, 0);
+
+/* ── Renderer ── */
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type    = THREE.PCFSoftShadowMap;
+
+/* ── CSS2D label layer ── */
+const lr = new CSS2DRenderer();
+lr.setSize(innerWidth, innerHeight);
+lr.domElement.id = 'lr';
+document.body.appendChild(lr.domElement);
+
+/* ═══════════════════════════════════════════════════════════════
+   LIGHTING
+═══════════════════════════════════════════════════════════════ */
+
+scene.add(new THREE.AmbientLight(0x0e1c34, 4.5));
+
+const sun = new THREE.DirectionalLight(0x8899bb, 2.0);
+sun.position.set(14, 24, 14);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left:-24, right:24, top:24, bottom:-24, near:.5, far:90 });
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun);
+
+scene.add(Object.assign(new THREE.DirectionalLight(0x1a2a44, .7),
+  { position: new THREE.Vector3(-10, 8, -10) }));
+
+/* ═══════════════════════════════════════════════════════════════
+   ROOM
+═══════════════════════════════════════════════════════════════ */
+
+function mkBox(w, h, d, color, emissive=0, ei=0) {
+  const m = new THREE.MeshLambertMaterial({
+    color,
+    emissive: new THREE.Color(emissive),
+    emissiveIntensity: ei,
+  });
+  return new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
 }
 
-function addLog(msg, cls='') {
-  const log = $('tele-log');
-  const d = document.createElement('div');
-  d.className = 'log-line';
-  d.innerHTML = `<span class="log-ts">${ts()}</span><span class="log-tag">[SYS]</span><span class="log-msg ${cls}">${msg}</span>`;
-  log.appendChild(d);
-  log.scrollTop = log.scrollHeight;
-  while(log.children.length > 40) log.removeChild(log.firstChild);
-}
+function buildRoom() {
+  // Floor
+  const fl = mkBox(28, .18, 24, 0x070d1e);
+  fl.position.set(0, -.09, 0);
+  fl.receiveShadow = true;
+  scene.add(fl);
 
-const VERDICT_CLASSES = ['verdict-promising','verdict-noise','verdict-cost-fragile','verdict-insufficient-sample','verdict-failing'];
+  // Grid overlay
+  const grid = new THREE.GridHelper(28, 28, 0x0f1e30, 0x0f1e30);
+  grid.position.y = .01;
+  scene.add(grid);
 
-function setRoom(botId, state, data) {
-  const room = $('room-'+botId);
-  const chip = $('chip-'+botId);
-  states[botId] = state;
+  // Back wall
+  const wB = mkBox(28, 11, .18, 0x060b18);
+  wB.position.set(0, 5.5, -12);
+  wB.receiveShadow = true;
+  scene.add(wB);
 
-  room.classList.remove('running','done','flashing',...VERDICT_CLASSES);
-  chip.className = 's-chip';
+  // Left wall
+  const wL = mkBox(.18, 11, 24, 0x060b18);
+  wL.position.set(-14, 5.5, 0);
+  wL.receiveShadow = true;
+  scene.add(wL);
 
-  if(state === 'running') {
-    room.classList.add('running');
-    chip.classList.add('running');
-    $('cv-'+botId).textContent = '···';
+  // Neon accent lines on walls
+  [[0,1.8,-11.9, 27.6,.05,.05],[0,3.4,-11.9, 27.6,.05,.05]].forEach(([x,y,z,w,h,d]) => {
+    const s = mkBox(w,h,d, 0, 0x0044dd, 1.6);
+    s.position.set(x,y,z); scene.add(s);
+  });
+  [[-13.9,1.8,0, .05,.05,23.6],[-13.9,3.4,0, .05,.05,23.6]].forEach(([x,y,z,w,h,d]) => {
+    const s = mkBox(w,h,d, 0, 0x002299, 1.2);
+    s.position.set(x,y,z); scene.add(s);
+  });
+
+  // Ceiling beams
+  for (let x=-9; x<=9; x+=6) {
+    const b = mkBox(.3, .28, 24, 0x09111f);
+    b.position.set(x, 8, 0); scene.add(b);
   }
 
-  if((state === 'done' || state === 'error') && data) {
-    results[botId] = data;
-    const v = data.verdict || 'noise';
-    room.classList.add('done', 'verdict-'+v);
-    chip.classList.add(v);
-    void room.offsetWidth; // force reflow for flash
-    room.classList.add('flashing');
-    setTimeout(() => room.classList.remove('flashing'), 400);
+  // Ceiling light strips + point lights
+  [[-5,-2],[5,-2]].forEach(([x,z]) => {
+    const strip = mkBox(8, .07, .22, 0, 0x99ccff, 1.4);
+    strip.position.set(x, 7.9, z); scene.add(strip);
+    const pl = new THREE.PointLight(0x223355, 1.4, 16);
+    pl.position.set(x, 7.3, z); scene.add(pl);
+  });
 
-    const s = (data.metrics.sharpe || 0).toFixed(2);
-    $('rs-'+botId).textContent = 'S: '+s;
-    $('rv-'+botId).textContent = v.replace(/-/g,' ').toUpperCase();
-    $('cv-'+botId).textContent = s;
-  }
+  // Server racks along back wall
+  [-10,-6,-2,2,6,10].forEach(x => {
+    const rack = mkBox(1.7, 4.2, .85, 0x0a1424);
+    rack.position.set(x, 2.1, -11.5);
+    rack.castShadow = true; scene.add(rack);
 
-  if(state === 'error') {
-    room.classList.add('done','verdict-failing');
-    chip.classList.add('failing');
-    $('cv-'+botId).textContent = 'ERR';
-  }
-}
+    const panel = mkBox(1.5, 3.9, .05, 0x0d1d35);
+    panel.position.set(x, 2.1, -11.07); scene.add(panel);
 
-async function runBot(botId) {
-  if(states[botId] === 'running') return;
-  setRoom(botId, 'running');
-  addLog(`[${BOTS[botId].name}] ACTIVATING · ${src.toUpperCase()}`);
-  try {
-    const res = await fetch('/api/run/'+botId, {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({source: src})
-    });
-    if(!res.ok) throw new Error('HTTP '+res.status);
-    const data = await res.json();
-    setRoom(botId, 'done', data);
-    const cls = data.verdict === 'promising' ? 'good' : data.verdict === 'failing' ? 'bad' : 'warn';
-    const sharpe = (data.metrics.sharpe||0).toFixed(3);
-    const cagr = ((data.metrics.cagr||0)*100).toFixed(1);
-    addLog(`[${BOTS[botId].name}] COMPLETE · S:${sharpe} CAGR:${cagr}% · ${data.verdict.toUpperCase()}`, cls);
-  } catch(e) {
-    setRoom(botId, 'error', {verdict:'failing', metrics:{sharpe:0}});
-    addLog(`[${BOTS[botId].name}] ERROR · ${e.message}`, 'bad');
-  }
-}
-
-// ── PARALLEL PRINT ALL ──
-async function runAll() {
-  addLog('[SYS] INITIATING ALL OPERATIVES · PARALLEL BURN');
-  const ids = Object.keys(BOTS);
-  // Stagger door openings 90ms apart for visual cascade, but fire requests in parallel
-  const promises = ids.map((id, i) =>
-    new Promise(resolve => setTimeout(() => runBot(id).then(resolve).catch(resolve), i * 90))
-  );
-  await Promise.allSettled(promises);
-  addLog('[SYS] ALL OPERATIVES REPORTING · PRINT COMPLETE', 'good');
-}
-
-function handleTap(botId) {
-  if(states[botId] === 'running') return;
-  if(states[botId] === 'done') { openDrawer(botId); return; }
-  runBot(botId);
-}
-
-function switchSource(s, el) {
-  src = s;
-  document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
-  el.classList.add('active');
-  Object.keys(BOTS).forEach(id => {
-    if(states[id] !== 'running') {
-      const room = $('room-'+id);
-      room.classList.remove('running','done','flashing',...VERDICT_CLASSES);
-      states[id] = 'idle';
-      $('chip-'+id).className = 's-chip';
-      $('cv-'+id).textContent = '—';
+    const ledColors = [0x00ff88, 0x0088ff, 0xff4400, 0xffcc00];
+    for (let i=0; i<10; i++) {
+      const led = mkBox(.07,.07,.04, 0, ledColors[Math.floor(Math.random()*4)], 1.6);
+      led.position.set(x+(Math.random()-.5)*.95, .35+i*.38, -11.04);
+      scene.add(led);
     }
   });
-  addLog('[SYS] SOURCE → '+s.toUpperCase()+' · VAULTS RESET');
+
+  // Floor trim neon
+  const trim = mkBox(28, .04, .06, 0, 0x003399, 1.2);
+  trim.position.set(0, .02, -12); scene.add(trim);
+
+  // Decorative floor logo (faint green glow at center)
+  const logo = mkBox(4,.02,2, 0, 0x003322, .8);
+  logo.position.set(0, .01, -.5); scene.add(logo);
 }
 
-// ── DRAWER ──
-function openDrawer(botId) {
-  const data = results[botId];
-  if(!data) return;
-  const v = data.verdict || 'noise';
-  $('drawer-title').textContent = BOTS[botId].full + ' · ' + v.replace(/-/g,' ').toUpperCase();
+/* ═══════════════════════════════════════════════════════════════
+   STATIONS
+═══════════════════════════════════════════════════════════════ */
 
-  const mc = v === 'promising' ? 'var(--green)' : v === 'failing' ? 'var(--red)' : 'var(--amber)';
-  $('m-sharpe').textContent = (data.metrics.sharpe||0).toFixed(3);
-  $('m-sharpe').style.color = mc;
-  $('m-cagr').textContent   = ((data.metrics.cagr||0)*100).toFixed(1)+'%';
-  $('m-dd').textContent     = ((data.metrics.max_drawdown||0)*100).toFixed(1)+'%';
-  $('m-wr').textContent     = ((data.metrics.win_rate||0)*100).toFixed(1)+'%';
-  $('m-tr').textContent     = data.metrics.num_trades || 0;
-  $('m-bah').textContent    = (data.bah_sharpe||0).toFixed(3);
+const meshes   = {};   // id → { group, beacon, beaconLight, monitor, charGrp, labelDiv, bubDiv }
+const hitboxes = [];   // raycasting targets
 
-  ['g1','g2','g3','g4'].forEach((gid,i) => {
-    const pass = data.gates && data.gates['g'+(i+1)];
-    $(gid).className = 'gate-dot '+(pass ? 'pass' : 'fail');
+const COL_X = [-4.8, 0, 4.8];
+const ROW_Z = [-3.4, 2.6];
+
+function buildStation(id, bot) {
+  const x = COL_X[bot.col];
+  const z = ROW_Z[bot.row];
+
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.userData.botId = id;
+  scene.add(g);
+
+  /* tile */
+  const tile = mkBox(4.0, .07, 3.6, 0x0b1424);
+  tile.position.set(0, .035, 0);
+  tile.receiveShadow = true;
+  g.add(tile);
+
+  /* tile edge glow (front + right) */
+  [
+    [0, .05, 1.79, 4.0, .04, .05],
+    [1.97, .05, 0, .05, .04, 3.6],
+  ].forEach(([ex,ey,ez,ew,eh,ed]) => {
+    const e = mkBox(ew,eh,ed, 0, bot.hex, 1.1);
+    e.position.set(ex,ey,ez); g.add(e);
   });
 
-  if(data.equity && data.equity.dates) {
-    if(eqChart) eqChart.destroy();
-    const color = v === 'promising' ? '#00ff41' : v === 'failing' ? '#ff3333' : '#ffb000';
-    const bgAlpha = v === 'promising' ? 'rgba(0,255,65,0.07)' : v === 'failing' ? 'rgba(255,51,51,0.07)' : 'rgba(255,176,0,0.07)';
-    eqChart = new Chart($('equity-chart').getContext('2d'), {
-      type:'line',
-      data:{
-        labels: data.equity.dates,
-        datasets:[{
-          data: data.equity.values,
-          borderColor: color, borderWidth:1.5,
-          pointRadius:0, fill:true, backgroundColor: bgAlpha, tension:0.3
-        }]
-      },
-      options:{
-        responsive:true, maintainAspectRatio:false,
-        animation:{duration:500},
-        plugins:{legend:{display:false},tooltip:{enabled:false}},
-        scales:{
-          x:{display:false},
-          y:{grid:{color:'rgba(20,51,24,.5)'},ticks:{color:'#2d6638',font:{family:'Courier New',size:8}}}
-        }
-      }
-    });
+  /* desk */
+  const desk = mkBox(2.5, .09, 1.15, 0x101d32);
+  desk.position.set(0, .84, .1);
+  desk.castShadow = desk.receiveShadow = true;
+  g.add(desk);
+
+  /* desk legs */
+  const legM = new THREE.MeshLambertMaterial({ color:0x0c1626 });
+  [[-1.14,.5],[1.14,.5],[-1.14,-.42],[1.14,-.42]].forEach(([lx,lz]) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(.08,.82,.08), legM);
+    leg.position.set(lx, .41, lz+.1); g.add(leg);
+  });
+
+  /* monitor */
+  const monBase = mkBox(.56,.06,.33, 0x101d32);
+  monBase.position.set(-.1, .9, .05); g.add(monBase);
+
+  const monStand = mkBox(.06,.3,.06, 0x101d32);
+  monStand.position.set(-.1, 1.06, .05); g.add(monStand);
+
+  const monMat = new THREE.MeshLambertMaterial({
+    color: 0x030b18,
+    emissive: new THREE.Color(bot.hex),
+    emissiveIntensity: .1,
+  });
+  const monitor = new THREE.Mesh(new THREE.BoxGeometry(1.15,.72,.05), monMat);
+  monitor.position.set(-.1, 1.42, .03); g.add(monitor);
+
+  /* scanlines on screen */
+  for (let i=0; i<6; i++) {
+    const ln = mkBox(.7+Math.random()*.28,.024,.01, 0, bot.hex, .22+Math.random()*.15);
+    ln.position.set(-.1+(Math.random()-.5)*.12, 1.12+i*.12, .065);
+    g.add(ln);
   }
-  $('drawer-overlay').classList.add('open');
+
+  /* keyboard */
+  const kb = mkBox(.88,.03,.3, 0x0c1626);
+  kb.position.set(.48, .9, -.01); g.add(kb);
+
+  /* character */
+  const charGrp = buildChar(bot.hex);
+  charGrp.position.set(.62, .84, -.2);
+  g.add(charGrp);
+
+  /* beacon pole */
+  const pole = mkBox(.05,1.45,.05, 0x101d32);
+  pole.position.set(-1.45, 1.52, -.94); g.add(pole);
+
+  /* beacon cube (state indicator) */
+  const beaconMat = new THREE.MeshBasicMaterial({ color:0x1a2a3a });
+  const beacon    = new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.2), beaconMat);
+  beacon.position.set(-1.45, 2.32, -.94); g.add(beacon);
+
+  /* point light from beacon */
+  const beaconLight = new THREE.PointLight(0x1a2a3a, 0, 4.5);
+  beaconLight.position.set(-1.45, 2.52, -.94); g.add(beaconLight);
+
+  /* station label (CSS2D) */
+  const labelDiv = document.createElement('div');
+  labelDiv.className = 'slbl';
+  labelDiv.innerHTML =
+    `<div class="slbl-name" style="color:${bot.cssColor}">${bot.name}</div>`+
+    `<div class="slbl-st" style="color:#253545">IDLE</div>`;
+  const labelObj = new CSS2DObject(labelDiv);
+  labelObj.position.set(0, 3.15, 0);
+  g.add(labelObj);
+
+  /* result bubble (CSS2D, hidden initially) */
+  const bubDiv = document.createElement('div');
+  bubDiv.className = 'sbub';
+  bubDiv.style.borderColor = bot.cssColor;
+  bubDiv.style.display     = 'none';
+  bubDiv.innerHTML =
+    `<div class="sbub-h">${bot.name}</div>`+
+    `<div class="sbub-v" style="color:${bot.cssColor}">—</div>`;
+  bubDiv.addEventListener('click', () => openDetail(id));
+  const bubObj = new CSS2DObject(bubDiv);
+  bubObj.position.set(0, 3.95, 0);
+  g.add(bubObj);
+
+  /* invisible hitbox — interaction zone */
+  const hb = new THREE.Mesh(
+    new THREE.BoxGeometry(4.0, 2.9, 3.6),
+    new THREE.MeshBasicMaterial({ visible:false })
+  );
+  hb.position.set(0, 1.45, 0);
+  hb.userData.botId = id;
+  g.add(hb);
+  hitboxes.push(hb);
+
+  meshes[id] = { group:g, beacon, beaconLight, monitor, charGrp, labelDiv, bubDiv };
 }
 
-function closeDrawer() { $('drawer-overlay').classList.remove('open'); }
-function maybeClose(e) { if(e.target === $('drawer-overlay')) closeDrawer(); }
+/* ── Voxel character ── */
+function buildChar(color) {
+  const g  = new THREE.Group();
+  const bm = new THREE.MeshLambertMaterial({ color:0x18304a });
 
-if('serviceWorker' in navigator) navigator.serviceWorker.register('/static/sw.js').catch(()=>{});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(.22,.34,.16), bm);
+  body.position.y = .19; g.add(body);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.2),
+    new THREE.MeshLambertMaterial({ color:0x1e3352 }));
+  head.position.y = .47; g.add(head);
+
+  const face = new THREE.Mesh(new THREE.BoxGeometry(.13,.11,.01),
+    new THREE.MeshBasicMaterial({ color }));
+  face.position.set(0, .47, .103); g.add(face);
+
+  [-1,1].forEach(side => {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(.07,.26,.07), bm);
+    arm.position.set(side*.145, .16, 0);
+    arm.rotation.z = side * -.14;
+    g.add(arm);
+  });
+
+  return g;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PARTICLES (data stream effect)
+═══════════════════════════════════════════════════════════════ */
+
+const ptSystems = {};
+
+function spawnParticles(id, color) {
+  killParticles(id);
+  const N   = 28;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(N*3);
+  const vel = [];
+  const origin = meshes[id].group.position.clone().add(new THREE.Vector3(0,1,0));
+
+  for (let i=0; i<N; i++) {
+    pos[i*3]   = origin.x+(Math.random()-.5)*1.8;
+    pos[i*3+1] = origin.y+Math.random()*.4;
+    pos[i*3+2] = origin.z+(Math.random()-.5)*1.8;
+    vel.push({ x:(Math.random()-.5)*.032, y:.016+Math.random()*.028, z:(Math.random()-.5)*.032, life:Math.random() });
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color, size:.1, transparent:true, opacity:.8 }));
+  pts.userData = { vel, origin };
+  scene.add(pts);
+  ptSystems[id] = pts;
+}
+
+function killParticles(id) {
+  if (ptSystems[id]) { scene.remove(ptSystems[id]); delete ptSystems[id]; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   STATE SYNC — store → 3D scene
+═══════════════════════════════════════════════════════════════ */
+
+function syncStation(id) {
+  const bot  = BOTS[id];
+  const data = store.getBot(id);
+  const s    = data.state;
+  const m    = meshes[id];
+
+  /* beacon */
+  const bc = { idle:0x1a2a3a, running:0x1166ff, done:0x00bb44, error:0xff2233 };
+  m.beacon.material.color.setHex(bc[s]);
+  m.beaconLight.color.setHex(bc[s]);
+  m.beaconLight.intensity = s==='idle' ? 0 : 1.8;
+
+  /* monitor emissive */
+  const gi = { idle:.07, running:.42, done:.22, error:.58 };
+  m.monitor.material.emissiveIntensity = gi[s] ?? .1;
+
+  /* label */
+  m.labelDiv.querySelector('.slbl-st').textContent = ST.label[s] ?? s.toUpperCase();
+  m.labelDiv.querySelector('.slbl-st').style.color = ST.color[s] ?? '#253545';
+
+  /* particles */
+  if (s==='running') spawnParticles(id, bot.hex); else killParticles(id);
+
+  /* result bubble */
+  if (s==='done' && data.result) {
+    const cagr = data.result.metrics.cagr;
+    const sign = cagr>=0 ? '+' : '';
+    m.bubDiv.style.display = 'block';
+    m.bubDiv.querySelector('.sbub-h').textContent = `${bot.name} · DONE`;
+    m.bubDiv.querySelector('.sbub-v').textContent  = `${sign}${(cagr*100).toFixed(1)}% CAGR`;
+    m.bubDiv.querySelector('.sbub-v').style.color  = cagr>=0 ? '#00e676' : '#ff3355';
+  } else if (s==='error') {
+    m.bubDiv.style.display = 'block';
+    m.bubDiv.querySelector('.sbub-h').textContent = `${bot.name} · ERROR`;
+    m.bubDiv.querySelector('.sbub-v').textContent  = '⚠ FAILED';
+    m.bubDiv.querySelector('.sbub-v').style.color  = '#ff3355';
+  } else if (s==='idle') {
+    m.bubDiv.style.display = 'none';
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ANIMATION LOOP
+═══════════════════════════════════════════════════════════════ */
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  Object.keys(meshes).forEach(id => {
+    const m   = meshes[id];
+    const s   = store.getBot(id).state;
+    const off = m.group.position.x * .38;
+
+    /* beacon pulse per state */
+    if (s==='running') {
+      const p = .5+.5*Math.sin(t*4+off);
+      m.beaconLight.intensity = 1+2.2*p;
+    } else if (s==='done') {
+      m.beaconLight.intensity = .55+.4*Math.sin(t*1.5+off);
+    } else if (s==='error') {
+      m.beaconLight.intensity = 2.6*(.5+.5*Math.sin(t*9+off));
+    }
+
+    /* character animation */
+    if (s==='running') {
+      /* typing / active */
+      m.charGrp.position.y = .84+Math.sin(t*7+off*2)*.026;
+      m.charGrp.rotation.y = Math.sin(t*1.5+off)*.22;
+    } else if (s==='idle') {
+      /* slow breathing */
+      m.charGrp.position.y = .84+Math.sin(t*1.1+off)*.006;
+      m.charGrp.rotation.y = Math.sin(t*.32+off)*.08;
+    } else if (s==='done') {
+      m.charGrp.position.y = .84;
+      m.charGrp.rotation.y = 0;
+    } else if (s==='error') {
+      /* shake */
+      m.charGrp.position.x = (Math.random()-.5)*.045;
+    }
+
+    /* monitor flicker when running */
+    if (s==='running') {
+      m.monitor.material.emissiveIntensity = .28+.14*Math.sin(t*5.5+off);
+    }
+  });
+
+  /* particle update */
+  Object.values(ptSystems).forEach(pts => {
+    const arr = pts.geometry.attributes.position.array;
+    const { vel, origin } = pts.userData;
+    for (let i=0; i<vel.length; i++) {
+      const v = vel[i];
+      arr[i*3]   += v.x;
+      arr[i*3+1] += v.y;
+      arr[i*3+2] += v.z;
+      v.life -= .006;
+      if (v.life<=0 || arr[i*3+1]>origin.y+4.5) {
+        arr[i*3]   = origin.x+(Math.random()-.5)*1.8;
+        arr[i*3+1] = origin.y;
+        arr[i*3+2] = origin.z+(Math.random()-.5)*1.8;
+        v.life = .5+Math.random()*.5;
+      }
+    }
+    pts.geometry.attributes.position.needsUpdate = true;
+  });
+
+  /* smooth camera lerp */
+  if (camTarget) {
+    camera.position.lerp(camTarget.pos, .055);
+    camLook.lerp(camTarget.look, .055);
+    camera.lookAt(camLook);
+  }
+
+  renderer.render(scene, camera);
+  lr.render(scene, camera);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CAMERA CONTROLS
+═══════════════════════════════════════════════════════════════ */
+
+const camLook   = new THREE.Vector3(0,0,0);
+let   camTarget = null;
+
+const CAM_OVERVIEW = {
+  pos:  new THREE.Vector3(14,12,14),
+  look: new THREE.Vector3(0,0,0),
+};
+
+function zoomTo(id) {
+  const gp = meshes[id].group.position;
+  camTarget = {
+    pos:  new THREE.Vector3(gp.x+6, gp.y+5, gp.z+6),
+    look: new THREE.Vector3(gp.x, gp.y+1.2, gp.z),
+  };
+  document.getElementById('btn-back').style.display = 'block';
+}
+
+function zoomOut() {
+  camTarget = CAM_OVERVIEW;
+  document.getElementById('btn-back').style.display = 'none';
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RAYCASTING / INTERACTION ZONE
+═══════════════════════════════════════════════════════════════ */
+
+const raycaster = new THREE.Raycaster();
+const mouse     = new THREE.Vector2();
+let   lastTouch = 0;
+
+function clientToNDC(cx, cy) {
+  const r = canvas.getBoundingClientRect();
+  return new THREE.Vector2(
+    ((cx-r.left)/r.width)*2-1,
+    ((cy-r.top) /r.height)*-2+1
+  );
+}
+
+function handlePick(e) {
+  const src = e.changedTouches?.[0] ?? e;
+  if (!src) return;
+  mouse.copy(clientToNDC(src.clientX, src.clientY));
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(hitboxes, false);
+  if (!hits.length) return;
+  const id = hits[0].object.userData.botId;
+  if (!id) return;
+  zoomTo(id);
+  openDetail(id);
+}
+
+canvas.addEventListener('click', handlePick);
+canvas.addEventListener('touchend', e => {
+  const now = Date.now();
+  if (now-lastTouch < 260) return;
+  lastTouch = now;
+  handlePick(e);
+}, { passive:true });
+
+/* ═══════════════════════════════════════════════════════════════
+   SIDEBAR
+═══════════════════════════════════════════════════════════════ */
+
+let sidebarOpen = true;
+
+function buildSidebarRows() {
+  const container = document.getElementById('sb-rows');
+  Object.entries(BOTS).forEach(([id, bot]) => {
+    const row = document.createElement('div');
+    row.className = 'sb-row';
+    row.id        = `sbr-${id}`;
+    row.innerHTML =
+      `<div class="sb-dot" style="background:${bot.cssColor}22;border:1px solid ${bot.cssColor}"></div>`+
+      `<div class="sb-name" style="color:${bot.cssColor}">${bot.name}</div>`+
+      `<div class="sb-cagr" id="sbc-${id}">—</div>`;
+    row.addEventListener('click', () => { zoomTo(id); openDetail(id); });
+    container.appendChild(row);
+  });
+}
+
+function updateSidebar() {
+  const bots   = store.get().bots;
+  let bestCagr = null, bestSharpe = null, gatesPass = 0;
+
+  Object.entries(bots).forEach(([id, data]) => {
+    const cEl = document.getElementById(`sbc-${id}`);
+    const row = document.getElementById(`sbr-${id}`);
+    if (!cEl || !row) return;
+
+    if (data.result) {
+      const cagr = data.result.metrics.cagr;
+      const sh   = data.result.metrics.sharpe;
+      cEl.textContent = (cagr>=0?'+':'') + (cagr*100).toFixed(1)+'%';
+      cEl.className   = 'sb-cagr '+(cagr>=0?'pos':'neg');
+
+      if (bestCagr===null || cagr>bestCagr) bestCagr = cagr;
+      if (bestSharpe===null || sh>bestSharpe) bestSharpe = sh;
+
+      const g = data.result.gates ?? {};
+      if (g.g1 && g.g2 && g.g3 && g.g4) gatesPass++;
+    } else {
+      cEl.textContent = data.state==='running' ? '…' : '—';
+      cEl.className   = 'sb-cagr';
+    }
+
+    row.className = 'sb-row'+(data.state==='running' || openBot===id ? ' active' : '');
+  });
+
+  if (bestCagr!==null) {
+    document.getElementById('sbf-cagr').textContent   = (bestCagr>=0?'+':'') + (bestCagr*100).toFixed(1)+'%';
+    document.getElementById('sbf-sharpe').textContent = bestSharpe?.toFixed(2) ?? '—';
+    document.getElementById('sbf-gates').textContent  = `${gatesPass}/6`;
+  }
+
+  // header global stats
+  const states    = Object.values(bots).map(b=>b.state);
+  const nRunning  = states.filter(s=>s==='running').length;
+  const nDone     = states.filter(s=>s==='done').length;
+  const doneRes   = Object.values(bots).filter(b=>b.result).map(b=>b.result.metrics.win_rate);
+  const avgWr     = doneRes.length ? doneRes.reduce((a,v)=>a+v,0)/doneRes.length : null;
+  document.getElementById('gs-active').textContent = nRunning;
+  document.getElementById('gs-done').textContent   = nDone;
+  document.getElementById('gs-win').textContent    = avgWr!=null ? (avgWr*100).toFixed(0)+'%' : '—';
+}
+
+function toggleSidebar() {
+  sidebarOpen = !sidebarOpen;
+  document.getElementById('sidebar').classList.toggle('collapsed', !sidebarOpen);
+}
+
+document.getElementById('sb-close').addEventListener('click', toggleSidebar);
+
+/* ═══════════════════════════════════════════════════════════════
+   DETAIL DRAWER
+═══════════════════════════════════════════════════════════════ */
+
+let openBot = null;
+let eqChart = null;
+
+function openDetail(id) {
+  openBot = id;
+  const bot = BOTS[id];
+  document.getElementById('ph-dot').style.background = bot.cssColor;
+  document.getElementById('ph-name').textContent     = bot.name;
+  document.getElementById('ph-sub').textContent      = `${bot.full} · ${bot.strategy}`;
+  document.getElementById('panel').classList.add('open');
+  refreshDetail();
+  updateSidebar();
+}
+
+function closeDetail() {
+  document.getElementById('panel').classList.remove('open');
+  openBot = null;
+  updateSidebar();
+}
+
+function refreshDetail() {
+  if (!openBot) return;
+  const data = store.getBot(openBot);
+  const s    = data.state;
+  const r    = data.result;
+  const sc   = ST.color[s] ?? '#fff';
+
+  const badge = document.getElementById('ph-badge');
+  badge.textContent      = ST.label[s] ?? s.toUpperCase();
+  badge.style.color      = sc;
+  badge.style.background = sc+'1e';
+
+  if (!r) {
+    ['m-cagr','m-sharpe','m-dd','m-wr','m-trades','m-vs'].forEach(i => {
+      const el=document.getElementById(i); el.textContent='—'; el.className='mv neu';
+    });
+    ['g1','g2','g3','g4'].forEach(i => { document.getElementById(i).className='gate'; });
+    document.getElementById('verdict-lbl').textContent = '—';
+    document.getElementById('verdict-lbl').className   = '';
+    document.getElementById('dlog').innerHTML =
+      s==='running'
+        ? '<div style="color:var(--blue)">▶ Backtest running…</div>'
+        : '<div style="color:var(--muted)">Hit RUN to start backtest.</div>';
+    if (eqChart) { eqChart.destroy(); eqChart=null; }
+    return;
+  }
+
+  const mt = r.metrics;
+
+  function setM(elId, val, fmt, posGood=true) {
+    const el = document.getElementById(elId);
+    el.textContent = fmt(val);
+    if (!val && val!==0) { el.className='mv neu'; return; }
+    el.className = 'mv '+(val===0 ? 'neu' : (posGood?val>0:val<0) ? 'pos' : 'neg');
+  }
+
+  setM('m-cagr',   mt.cagr,         v=>(v>=0?'+':'')+(v*100).toFixed(1)+'%');
+  setM('m-sharpe', mt.sharpe,       v=>v.toFixed(2));
+  setM('m-dd',     mt.max_drawdown, v=>(v*100).toFixed(1)+'%', false);
+  setM('m-wr',     mt.win_rate,     v=>(v*100).toFixed(0)+'%');
+  document.getElementById('m-trades').textContent = mt.num_trades ?? '—';
+  document.getElementById('m-trades').className   = 'mv neu';
+
+  const vs = mt.cagr - (r.bah_cagr??0);
+  setM('m-vs', vs, v=>(v>=0?'+':'')+(v*100).toFixed(1)+'%');
+
+  const gates = r.gates??{};
+  ['g1','g2','g3','g4'].forEach(g => {
+    document.getElementById(g).className = 'gate '+(gates[g]?'pass':'fail');
+  });
+
+  const v = r.verdict??'';
+  const vEl = document.getElementById('verdict-lbl');
+  vEl.textContent = v.toUpperCase();
+  vEl.className   = v==='promising'?'v-good':v==='caution'?'v-warn':'v-bad';
+
+  drawChart(r, BOTS[openBot].cssColor);
+
+  const lines = [
+    `Verdict: ${r.verdict}`,
+    `Sharpe ${mt.sharpe.toFixed(2)} | B&H Sharpe ${(r.bah_sharpe??0).toFixed(2)}`,
+    `CAGR ${(mt.cagr*100).toFixed(1)}% | B&H CAGR ${((r.bah_cagr??0)*100).toFixed(1)}%`,
+    `Gate 1 Sharpe>0.5: ${gates.g1?'PASS':'FAIL'}`,
+    `Gate 2 CAGR>B&H:   ${gates.g2?'PASS':'FAIL'}`,
+    `Gate 3 DD<25%:     ${gates.g3?'PASS':'FAIL'}`,
+    `Gate 4 WR>40%:     ${gates.g4?'PASS':'FAIL'}`,
+    `Source: ${r.source}`,
+  ];
+  document.getElementById('dlog').innerHTML = lines.map(l=>`<div>${l}</div>`).join('');
+}
+
+function drawChart(r, color) {
+  if (eqChart) { eqChart.destroy(); eqChart=null; }
+  const vals = r.equity?.values ?? [];
+  if (!vals.length || typeof Chart==='undefined') return;
+  const ctx = document.getElementById('eq-chart').getContext('2d');
+  eqChart = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels: vals.map((_,i)=>i),
+      datasets:[{
+        data: vals,
+        borderColor: color,
+        backgroundColor: color+'18',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        fill: true,
+        tension: .3,
+      }],
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      animation:{ duration:350 },
+      plugins:{ legend:{ display:false } },
+      scales:{
+        x:{ display:false },
+        y:{
+          grid:{ color:'rgba(255,255,255,.04)' },
+          ticks:{ color:'#3a5060', font:{ family:'Courier New', size:9 } },
+        },
+      },
+    },
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   API — WebSocket-ready design; currently uses fetch/polling
+═══════════════════════════════════════════════════════════════ */
+
+async function runBot(id) {
+  if (store.getBot(id).state==='running') return;
+
+  store.setBot(id, { state:'running', result:null, log:[] });
+  syncStation(id);
+  refreshDetail();
+  setLog(`${BOTS[id].name} · RUNNING BACKTEST`);
+
+  try {
+    const res = await fetch(`/api/run/${id}`, {
+      method: 'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ source: store.get().source }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    store.setBot(id, { state:'done', result:data, log:[`Complete: ${data.verdict}`] });
+  } catch (err) {
+    store.setBot(id, { state:'error', log:[`Error: ${err.message}`] });
+  }
+
+  syncStation(id);
+  refreshDetail();
+  updateSidebar();
+  updateBadge(id);
+  setLog(`${BOTS[id].name} · ${ST.label[store.getBot(id).state]}`);
+}
+
+let printing = false;
+
+async function runAll() {
+  if (printing) return;
+  printing = true;
+  const btn = document.getElementById('btn-all');
+  btn.disabled    = true;
+  btn.textContent = '⏳ PRINTING…';
+  setLog('ALL AGENTS ACTIVATED · PARALLEL BURN');
+
+  // reset non-running bots
+  Object.keys(BOTS).forEach(id => {
+    if (store.getBot(id).state!=='running') {
+      store.setBot(id, { state:'idle', result:null, log:[] });
+      syncStation(id);
+      updateBadge(id);
+    }
+  });
+
+  // staggered parallel launch (cascade visual)
+  const ids = Object.keys(BOTS);
+  await Promise.allSettled(
+    ids.map((id,i) => new Promise(res =>
+      setTimeout(() => runBot(id).then(res).catch(res), i*130)
+    ))
+  );
+
+  btn.disabled    = false;
+  btn.textContent = '▶ PRINT $$$';
+  printing        = false;
+  setLog('ALL AGENTS COMPLETE · MONEY PRINTED');
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   UI HELPERS
+═══════════════════════════════════════════════════════════════ */
+
+function setLog(txt) { document.getElementById('lb-txt').textContent = txt; }
+
+function updateBadge(id) {
+  const el = document.getElementById(`bdg-${id}`);
+  if (el) el.className = `bdg ${store.getBot(id).state}`;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   EVENT BINDINGS
+═══════════════════════════════════════════════════════════════ */
+
+document.getElementById('btn-all').addEventListener('click', runAll);
+document.getElementById('btn-back').addEventListener('click', () => { zoomOut(); closeDetail(); });
+document.getElementById('ph-close').addEventListener('click', closeDetail);
+document.getElementById('d-run').addEventListener('click', () => { if (openBot) runBot(openBot); });
+document.getElementById('d-reset').addEventListener('click', () => {
+  if (!openBot || store.getBot(openBot).state==='running') return;
+  store.setBot(openBot, { state:'idle', result:null, log:[] });
+  syncStation(openBot);
+  refreshDetail();
+  updateSidebar();
+  updateBadge(openBot);
+  meshes[openBot].bubDiv.style.display='none';
+});
+document.getElementById('src').addEventListener('change', e => {
+  store.set(s => ({ ...s, source: e.target.value }));
+});
+
+/* sidebar badge clicks in header */
+document.getElementById('badges').addEventListener('click', e => {
+  const bdg = e.target.closest('.bdg');
+  if (!bdg) return;
+  const id = bdg.dataset.id;
+  if (id) { zoomTo(id); openDetail(id); }
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   RESIZE
+═══════════════════════════════════════════════════════════════ */
+
+window.addEventListener('resize', () => {
+  aspect = innerWidth/innerHeight;
+  camera.left   = -FRUSTUM*aspect/2;
+  camera.right  =  FRUSTUM*aspect/2;
+  camera.top    =  FRUSTUM/2;
+  camera.bottom = -FRUSTUM/2;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  lr.setSize(innerWidth, innerHeight);
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════════════════════ */
+
+function init() {
+  buildRoom();
+  buildSidebarRows();
+
+  // header badges
+  const badgesEl = document.getElementById('badges');
+  Object.entries(BOTS).forEach(([id, bot]) => {
+    const d = document.createElement('div');
+    d.className    = 'bdg';
+    d.id           = `bdg-${id}`;
+    d.dataset.id   = id;
+    d.title        = bot.name;
+    badgesEl.appendChild(d);
+    buildStation(id, bot);
+  });
+
+  animate();
+
+  // fade out loading screen
+  setTimeout(() => {
+    const lo = document.getElementById('loading');
+    lo.classList.add('out');
+    setTimeout(()=>lo.remove(), 600);
+  }, 1700);
+}
+
+init();
 </script>
 </body>
 </html>
