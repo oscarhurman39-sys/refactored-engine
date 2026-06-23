@@ -7,3 +7,4 @@ dist/
 build/
 .env
 harness_validation.png
+node_modules/
