@@ -944,31 +944,67 @@ function buildKitchenFridge() {
 }
 
 function buildBreakfastBar() {
-  const oakMat  = new THREE.MeshLambertMaterial({ color: 0xb07840 });
-  const darkOak = new THREE.MeshLambertMaterial({ color: 0x8a5c28 });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.1, 0.75), oakMat);
-  top.position.set(13.5, 1.05, 4.5); top.castShadow = true; scene.add(top);
-  const barBody = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.0, 0.58), darkOak);
-  barBody.position.set(13.5, 0.5, 4.6); scene.add(barBody);
-  [-1.3, 0, 1.3].forEach(ox => {
-    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.07, 10), oakMat);
-    seat.position.set(13.5+ox, 0.82, 3.55); scene.add(seat);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.80, 8),
-      new THREE.MeshLambertMaterial({ color: 0x585858 }));
-    post.position.set(13.5+ox, 0.40, 3.55); scene.add(post);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 5, 12),
-      new THREE.MeshLambertMaterial({ color: 0x585858 }));
-    ring.position.set(13.5+ox, 0.40, 3.55); ring.rotation.x = Math.PI/2; scene.add(ring);
+  const honeyOak = new THREE.MeshLambertMaterial({ color: 0xc08030 });
+  const rattan   = new THREE.MeshLambertMaterial({ color: 0x8a5420 });
+
+  // Bar counter top + front/back panels + end legs
+  const top = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.1, 0.88), honeyOak);
+  top.position.set(13.5, 1.05, 4.6); top.castShadow = true; scene.add(top);
+  const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.95, 0.07), honeyOak);
+  frontPanel.position.set(13.5, 0.525, 4.165); scene.add(frontPanel);
+  const backPanel = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.95, 0.07), honeyOak);
+  backPanel.position.set(13.5, 0.525, 5.035); scene.add(backPanel);
+  [12.05, 14.95].forEach(x => {
+    const endLeg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.0, 0.82), honeyOak);
+    endLeg.position.set(x, 0.5, 4.6); scene.add(endLeg);
   });
+
+  // Country kitchen tall chairs — 4 square legs, rungs, slatted back
+  [-1.65, 0, 1.65].forEach(ox => {
+    const cx = 13.5 + ox;
+    const cz = 3.25;
+
+    // Corner legs
+    [[-0.17, -0.16], [0.17, -0.16], [-0.17, 0.18], [0.17, 0.18]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.065, 1.14, 0.065), honeyOak);
+      leg.position.set(cx+lx, 0.57, cz+lz); scene.add(leg);
+    });
+    // Foot rungs
+    const frF = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.045, 0.045), honeyOak);
+    frF.position.set(cx, 0.28, cz-0.16); scene.add(frF);
+    const frB = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.045, 0.045), honeyOak);
+    frB.position.set(cx, 0.28, cz+0.18); scene.add(frB);
+    const frL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.42), honeyOak);
+    frL.position.set(cx-0.17, 0.28, cz+0.01); scene.add(frL);
+    const frR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.42), honeyOak);
+    frR.position.set(cx+0.17, 0.28, cz+0.01); scene.add(frR);
+    // Seat (rattan)
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.055, 0.4), rattan);
+    seat.position.set(cx, 1.135, cz+0.01); scene.add(seat);
+    // Back uprights
+    [-0.14, 0.14].forEach(bx => {
+      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.58, 0.055), honeyOak);
+      bp.position.set(cx+bx, 1.42, cz-0.16); scene.add(bp);
+    });
+    // Back slats (rattan)
+    [1.18, 1.36, 1.54].forEach(by => {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.042, 0.034), rattan);
+      slat.position.set(cx, by, cz-0.16); scene.add(slat);
+    });
+    // Top back rail
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.058, 0.058), honeyOak);
+    topRail.position.set(cx, 1.68, cz-0.16); scene.add(topRail);
+  });
+
   const labDiv = document.createElement('div'); labDiv.className = 'slbl';
   labDiv.innerHTML = `<div class="slbl-name" style="color:#d4a870">BREAKFAST BAR</div><div class="slbl-st" style="color:#b08860">idle · casual review</div>`;
-  const labObj = new CSS2DObject(labDiv); labObj.position.set(13.5, 1.7, 4.5); scene.add(labObj);
+  const labObj = new CSS2DObject(labDiv); labObj.position.set(13.5, 1.9, 4.6); scene.add(labObj);
 }
 
 function buildRoom() {
   const slateMap  = makeSlateTexture();
   const oakTopMat = new THREE.MeshLambertMaterial({ map: makeOakTexture() });
-  const cabMat    = new THREE.MeshLambertMaterial({ color: 0xf8f6f0 });
+  const cabMat    = new THREE.MeshLambertMaterial({ color: 0xc8903a }); // honey pine oak
 
   // ── Floor — dark slate tiles ──
   const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.2, 34),
@@ -995,10 +1031,10 @@ function buildRoom() {
     const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.04), cabMat);
     door.position.set(x, 0.43, -5.695); scene.add(door);
     const inset = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.02),
-      new THREE.MeshLambertMaterial({ color: 0xe8e6e0 }));
+      new THREE.MeshLambertMaterial({ color: 0xd9a848 }));
     inset.position.set(x, 0.43, -5.685); scene.add(inset);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4),
-      new THREE.MeshLambertMaterial({ color: 0xb8a888 }));
+      new THREE.MeshLambertMaterial({ color: 0x604010 }));
     knob.position.set(x+0.95, 0.43, -5.67); scene.add(knob);
   }
   const counterTop = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.07, 0.8), oakTopMat);
@@ -1026,7 +1062,7 @@ function buildRoom() {
       new THREE.MeshBasicMaterial({ color: 0xd0e4f8, transparent: true, opacity: 0.45 }));
     glass.position.set(x, 3.2, -5.92); scene.add(glass);
     const vDiv = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.72, 0.03),
-      new THREE.MeshLambertMaterial({ color: 0xe0ddd6 }));
+      new THREE.MeshLambertMaterial({ color: 0xb07828 }));
     vDiv.position.set(x, 3.2, -5.91); scene.add(vDiv);
   }
 
@@ -1040,7 +1076,7 @@ function buildRoom() {
     const panel = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.7, 0.04), cabMat);
     panel.position.set(x, 0.44, 2.31); scene.add(panel);
     const iInset = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.52, 0.02),
-      new THREE.MeshLambertMaterial({ color: 0xe8e6e0 }));
+      new THREE.MeshLambertMaterial({ color: 0xd9a848 }));
     iInset.position.set(x, 0.44, 2.32); scene.add(iInset);
   }
   const islandLbl = document.createElement('div'); islandLbl.className = 'slbl';
@@ -1083,14 +1119,40 @@ function buildRoom() {
   winLbl.innerHTML = `<div class="slbl-name" style="color:#88cc88">GARDEN VIEW</div><div class="slbl-st" style="color:#7aaa7a">natural light</div>`;
   const winObj = new CSS2DObject(winLbl); winObj.position.set(-18.0, 8.2, -5); scene.add(winObj);
 
-  // ── Exposed A-frame timber beams (left ceiling) ──
-  const beamMat = new THREE.MeshLambertMaterial({ color: 0x7a5030 });
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 16), beamMat);
-  ridge.position.set(-13.5, 9.7, -2); scene.add(ridge);
-  [-4, -1, 2, 5].forEach(z => {
-    const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 7.5), beamMat);
-    rafter.position.set(-16, 7.8, z); rafter.rotation.z = -0.38; scene.add(rafter);
+  // ── DOMINANT A-frame / portal timber structure (matches real kitchen) ──
+  // Honey amber oak, floor-to-ceiling, with X-bracing — the kitchen's centrepiece.
+  const beamMat = new THREE.MeshLambertMaterial({ color: 0xb87828 });
+  const xBraceLen = Math.sqrt(4.5*4.5 + 4.5*4.5); // diagonal of 4.5×4.5 square ≈ 6.36
+
+  [-7, -1, 5].forEach(z => {
+    // Vertical posts — floor to ceiling
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.3, 0.3), beamMat);
+    postL.position.set(-15.5, 4.65, z); scene.add(postL);
+    const postR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.3, 0.3), beamMat);
+    postR.position.set(-11.0, 4.65, z); scene.add(postR);
+    // Top tie beam
+    const topTie = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.32, 0.32), beamMat);
+    topTie.position.set(-13.25, 9.3, z); scene.add(topTie);
+    // Collar tie at mid-height
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.26, 0.26), beamMat);
+    collar.position.set(-13.25, 5.0, z); scene.add(collar);
+    // X-bracing: lower-left to upper-right (collar height)
+    const diagA = new THREE.Mesh(new THREE.BoxGeometry(0.22, xBraceLen, 0.22), beamMat);
+    diagA.position.set(-13.25, 2.75, z); diagA.rotation.z = -Math.PI/4; scene.add(diagA);
+    // X-bracing: lower-right to upper-left
+    const diagB = new THREE.Mesh(new THREE.BoxGeometry(0.22, xBraceLen, 0.22), beamMat);
+    diagB.position.set(-13.25, 2.75, z); diagB.rotation.z =  Math.PI/4; scene.add(diagB);
   });
+  // Longitudinal purlins connecting all three frames (along z-axis)
+  [-15.5, -11.0].forEach(px => {
+    [2.8, 6.5, 9.15].forEach(py => {
+      const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 14), beamMat);
+      purlin.position.set(px, py, -1); scene.add(purlin);
+    });
+  });
+  // Ridge purlin along top
+  const ridgePurlin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 14), beamMat);
+  ridgePurlin.position.set(-13.25, 9.55, -1); scene.add(ridgePurlin);
 
   // ── Overhead warm ceiling downlights ──
   [[-5, 9.75, -4], [0, 9.75, -4], [5, 9.75, -4]].forEach(([x, y, z]) => {
