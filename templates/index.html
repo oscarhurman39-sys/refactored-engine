@@ -1455,7 +1455,7 @@ function renderMarket(q) {
 const CAT_LABELS = { gold:'GOLD', trump:'TRUMP', geopolitics:'GEO', fed:'FED' };
 let _scoutBusy = false;
 
-function openResearch()  { document.getElementById('research').classList.add('open'); fetchResearch(); }
+function openResearch()  { closeDetail(); document.getElementById('research').classList.add('open'); fetchResearch(); }
 function closeResearch() { document.getElementById('research').classList.remove('open'); }
 
 async function fetchResearch(force=false) {
@@ -1686,6 +1686,7 @@ let openBot = null;
 let eqChart = null;
 
 function openDetail(id) {
+  closeResearch();
   openBot = id;
   const bot = BOTS[id];
   document.getElementById('ph-dot').style.background = bot.cssColor;

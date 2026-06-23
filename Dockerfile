@@ -9,4 +9,6 @@ COPY . .
 
 EXPOSE 7860
 
-CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:7860", "--workers", "1", "--timeout", "120"]
+# Single worker keeps the in-memory caches shared; threads give concurrency
+# so a slow yfinance/RSS network call can't freeze the whole app.
+CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:7860", "--workers", "1", "--threads", "4", "--timeout", "120"]
