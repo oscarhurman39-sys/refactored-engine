@@ -322,10 +322,12 @@
   <button id="btn-sb-open">≡</button>
   <div class="spacer"></div>
   <select id="src">
-    <option value="gld">GLD Daily</option>
+    <option value="gld">GLD Daily (CSV)</option>
+    <option value="gld_live">GLD Live ⚡</option>
     <option value="garch">GARCH Synth</option>
     <option value="synthetic">Synthetic</option>
   </select>
+  <span id="live-badge" style="display:none;font-size:9px;letter-spacing:1.5px;color:#00e676;text-shadow:0 0 8px #00e676;font-weight:900;animation:blink 1.8s infinite">LIVE</span>
   <button id="btn-all">▶ PRINT $$$</button>
 </div>
 
@@ -401,6 +403,19 @@
   <div id="lb-txt">SYSTEM READY · ALL AGENTS STANDING BY</div>
 </div>
 
+<script>
+  // If the ES module fails to load (CDN down, old browser, etc.)
+  // replace the spinner with a useful message after 8 seconds.
+  setTimeout(function() {
+    var lo = document.getElementById('loading');
+    if (lo && !lo.classList.contains('out')) {
+      lo.innerHTML =
+        '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
+        '<div class="ld-sub" style="color:#ff8888;max-width:300px;text-align:center;line-height:1.6">' +
+        'Three.js failed to load from CDN.<br>Check your internet connection and try a hard-refresh (Ctrl+Shift+R).</div>';
+    }
+  }, 8000);
+</script>
 <script type="importmap">
 {
   "imports": {
@@ -779,8 +794,7 @@ const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
-  const t     = clock.getElapsedTime();
-  const delta = clock.getDelta();   // seconds since last frame
+  const t = clock.getElapsedTime();
 
   Object.keys(meshes).forEach(id => {
     const m   = meshes[id];
@@ -1069,6 +1083,9 @@ function refreshDetail() {
   const vEl=document.getElementById('verdict-lbl');
   vEl.textContent=v.toUpperCase(); vEl.className=v==='promising'?'v-good':v==='caution'?'v-warn':'v-bad';
   drawChart(r, BOTS[openBot].cssColor);
+  const srcLabel = r.source==='gld_live'
+    ? `GLD Live · through ${r.data_end} (${r.data_bars} bars)`
+    : r.source;
   document.getElementById('dlog').innerHTML = [
     `Verdict: ${r.verdict}`,
     `Sharpe ${mt.sharpe.toFixed(2)} | B&H ${(r.bah_sharpe??0).toFixed(2)}`,
@@ -1077,7 +1094,7 @@ function refreshDetail() {
     `Gate 2 CAGR>B&H:   ${gates.g2?'PASS':'FAIL'}`,
     `Gate 3 DD<25%:     ${gates.g3?'PASS':'FAIL'}`,
     `Gate 4 WR>40%:     ${gates.g4?'PASS':'FAIL'}`,
-    `Source: ${r.source}`,
+    `Source: ${srcLabel}`,
   ].map(l=>`<div>${l}</div>`).join('');
 }
 function drawChart(r, color) {
@@ -1154,7 +1171,10 @@ document.getElementById('d-reset').addEventListener('click', ()=>{
   syncStation(openBot); refreshDetail(); updateSidebar(); updateBadge(openBot);
   meshes[openBot].bubDiv.style.display='none';
 });
-document.getElementById('src').addEventListener('change', e=>{ store.set(s=>({...s,source:e.target.value})); });
+document.getElementById('src').addEventListener('change', e=>{
+  store.set(s=>({...s,source:e.target.value}));
+  document.getElementById('live-badge').style.display = e.target.value==='gld_live' ? 'inline' : 'none';
+});
 document.getElementById('badges').addEventListener('click', e=>{
   const b=e.target.closest('.bdg'); if (!b||!b.dataset.id) return;
   zoomTo(b.dataset.id); openDetail(b.dataset.id);

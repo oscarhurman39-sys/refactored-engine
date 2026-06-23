@@ -1,4 +1,4 @@
-const CACHE = 'botbase-v1';
+const CACHE = 'botbase-v2';
 const SHELL = [
   '/',
   '/static/manifest.json',

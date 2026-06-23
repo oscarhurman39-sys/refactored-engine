@@ -96,7 +96,40 @@ def _fetch_quotes() -> dict:
 
 _cache: dict = {}
 
+_gld_live_cache: dict = {"data": None, "ts": 0.0}
+_GLD_LIVE_TTL = 3600  # 1 hour — daily bars don't change intraday
+
+
+def _fetch_gld_live() -> pd.DataFrame:
+    """Download ~10 years of GLD daily OHLCV via yfinance, cached 1 hour."""
+    now = time.time()
+    if now - _gld_live_cache["ts"] < _GLD_LIVE_TTL and _gld_live_cache["data"] is not None:
+        return _gld_live_cache["data"]
+
+    raw = yf.download("GLD", period="10y", interval="1d", progress=False, auto_adjust=True)
+    if raw.empty:
+        raise ValueError("yfinance returned empty GLD dataset")
+
+    # yfinance >= 0.2.x can return multi-level columns even for a single ticker
+    if isinstance(raw.columns, pd.MultiIndex):
+        raw.columns = raw.columns.droplevel(1)
+
+    vol = raw["Volume"] if "Volume" in raw.columns else pd.Series(0.0, index=raw.index)
+    df = pd.DataFrame({
+        "Open": raw["Open"], "High": raw["High"],
+        "Low":  raw["Low"],  "Close": raw["Close"], "Volume": vol,
+    })
+    df.index.name = "Date"
+    df = df.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
+
+    _gld_live_cache["data"] = df
+    _gld_live_cache["ts"] = now
+    return df
+
+
 def _get_data(source: str) -> pd.DataFrame:
+    if source == "gld_live":
+        return _fetch_gld_live()   # owns its own time-based cache
     if source not in _cache:
         if source == "gld":
             _cache[source] = load_ohlcv_csv(_ROOT / "data" / "gld_daily.csv")
@@ -250,6 +283,8 @@ def api_run(bot_id: str):
     return jsonify({
         "bot_id": bot_id,
         "source": source,
+        "data_end":  str(data.index[-1].date()),
+        "data_bars": len(data),
         "metrics": {
             "sharpe":       _safe(result.metrics["sharpe"], 3),
             "cagr":         _safe(result.metrics["cagr"], 4),
