@@ -241,6 +241,64 @@
     .toast.out    { opacity:0; }
     @keyframes toastIn { from{opacity:0;transform:translateX(16px)} to{opacity:1;transform:none} }
 
+    /* ── Scout button + chip ─────── */
+    #btn-scout {
+      background:rgba(255,255,255,.04); border:1px solid var(--border);
+      border-radius:7px; color:var(--text); font-family:inherit;
+      font-size:10px; font-weight:700; letter-spacing:1px; padding:7px 11px;
+      cursor:pointer; white-space:nowrap; transition:all .2s; display:flex; align-items:center; gap:5px;
+    }
+    #btn-scout:hover { border-color:var(--yellow); color:var(--yellow); }
+    #scout-chip { font-size:10px; font-weight:900; }
+    #scout-chip.pos { color:var(--green); } #scout-chip.neg { color:var(--red); } #scout-chip.neu { color:var(--muted); }
+
+    /* ── Research / Scout drawer ─── */
+    #research {
+      position:fixed; top:var(--bar-h); right:calc(-1 * var(--panel-w));
+      width:var(--panel-w); height:calc(100vh - var(--bar-h));
+      background:var(--surface); border-left:1px solid var(--border);
+      backdrop-filter:blur(22px); z-index:300;
+      transition:right .35s cubic-bezier(.4,0,.2,1);
+      display:flex; flex-direction:column; overflow:hidden;
+    }
+    #research.open { right:0; }
+    #rs-head { padding:13px 15px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+    #rs-title { font-size:12px; font-weight:900; letter-spacing:1px; color:var(--yellow); }
+    #rs-close { background:none; border:none; color:var(--muted); font-size:17px; cursor:pointer; line-height:1; }
+    #rs-close:hover { color:var(--text); }
+    #rs-gauge { padding:16px 15px 12px; border-bottom:1px solid var(--border); text-align:center; }
+    #rs-bias { font-size:40px; font-weight:900; line-height:1; }
+    #rs-label { font-size:11px; letter-spacing:2px; font-weight:700; margin-top:5px; }
+    #rs-bar { position:relative; height:8px; margin:12px 0 4px; border-radius:4px;
+      background:linear-gradient(90deg, rgba(255,51,85,.5), rgba(140,170,210,.2), rgba(0,230,118,.5)); overflow:visible; }
+    #rs-bar-mid { position:absolute; left:50%; top:-2px; width:1px; height:12px; background:rgba(255,255,255,.3); }
+    #rs-bar-fill { position:absolute; top:-3px; width:12px; height:14px; border-radius:3px; background:#fff;
+      box-shadow:0 0 8px rgba(255,255,255,.6); transform:translateX(-50%); left:50%; transition:left .5s cubic-bezier(.4,0,.2,1); }
+    #rs-scale { display:flex; justify-content:space-between; font-size:8px; color:var(--muted); letter-spacing:1px; }
+    #rs-counts { font-size:10px; color:var(--muted); margin-top:8px; letter-spacing:.5px; }
+    #rs-cats { display:flex; gap:1px; background:var(--border); border-bottom:1px solid var(--border); }
+    .rs-cat { flex:1; background:var(--bg); padding:8px 4px; text-align:center; }
+    .rs-cat-n { font-size:8px; color:var(--muted); letter-spacing:1px; text-transform:uppercase; }
+    .rs-cat-v { font-size:13px; font-weight:900; margin-top:2px; }
+    #rs-list { flex:1; overflow-y:auto; padding:4px 0; }
+    .rs-item { display:flex; gap:8px; padding:9px 14px; border-bottom:1px solid rgba(60,120,255,.05); text-decoration:none; }
+    .rs-item:hover { background:rgba(255,255,255,.03); }
+    .rs-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; margin-top:4px; }
+    .rs-dot.pos { background:var(--green); box-shadow:0 0 5px var(--green); }
+    .rs-dot.neg { background:var(--red);   box-shadow:0 0 5px var(--red); }
+    .rs-dot.neu { background:#3a5060; }
+    .rs-txt { flex:1; min-width:0; }
+    .rs-h { font-size:11px; color:var(--text); line-height:1.4; }
+    .rs-meta { font-size:9px; color:var(--muted); margin-top:3px; letter-spacing:.5px; }
+    .rs-empty { padding:20px 14px; font-size:10px; color:var(--muted); text-align:center; }
+    #rs-foot { display:flex; align-items:center; justify-content:space-between; padding:9px 14px; border-top:1px solid var(--border); }
+    #rs-scanned { font-size:9px; color:var(--muted); letter-spacing:.5px; }
+    #rs-refresh { background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:5px;
+      color:var(--text); font-family:inherit; font-size:9px; letter-spacing:1px; padding:6px 10px; cursor:pointer; }
+    #rs-refresh:hover { border-color:var(--yellow); color:var(--yellow); }
+    #rs-refresh:disabled { opacity:.4; cursor:wait; }
+    #rs-disc { padding:8px 14px; font-size:8px; color:var(--muted); opacity:.7; line-height:1.5; border-top:1px solid var(--border); }
+
     /* ── Money rain (fun) ────────── */
     #rain { position:fixed; inset:0; pointer-events:none; z-index:550; overflow:hidden; }
     .bill {
@@ -302,6 +360,7 @@
       #sidebar  { display:none; }
       #gstats   { display:none; }
       #btn-all  { display:none; }
+      #btn-scout{ display:none; }
       #src      { display:none; }
       #mob-bar  { display:flex; }
       #btn-sb-open { display:block; }
@@ -340,6 +399,7 @@
     <option value="synthetic">Synthetic</option>
   </select>
   <span id="live-badge" style="display:none;font-size:9px;letter-spacing:1.5px;color:#00e676;text-shadow:0 0 8px #00e676;font-weight:900;animation:blink 1.8s infinite">LIVE</span>
+  <button id="btn-scout" title="Market Scout — news sentiment">🔍 SCOUT <span id="scout-chip"></span></button>
   <button id="btn-all">▶ PRINT $$$</button>
 </div>
 
@@ -399,6 +459,28 @@
   </div>
 </div>
 
+<!-- Research / Scout drawer -->
+<div id="research">
+  <div id="rs-head">
+    <div id="rs-title">🔍 MARKET SCOUT <span style="opacity:.45;font-weight:400">· gold bias</span></div>
+    <button id="rs-close">✕</button>
+  </div>
+  <div id="rs-gauge">
+    <div id="rs-bias">—</div>
+    <div id="rs-label">SCANNING NEWS…</div>
+    <div id="rs-bar"><div id="rs-bar-mid"></div><div id="rs-bar-fill"></div></div>
+    <div id="rs-scale"><span>bearish</span><span>neutral</span><span>bullish</span></div>
+    <div id="rs-counts">—</div>
+  </div>
+  <div id="rs-cats"></div>
+  <div id="rs-list"><div class="rs-empty">Scanning public headlines…</div></div>
+  <div id="rs-foot">
+    <span id="rs-scanned">—</span>
+    <button id="rs-refresh">↻ RESCAN</button>
+  </div>
+  <div id="rs-disc">Research/education only · naive keyword sentiment over public news headlines · not advice, not a trade signal.</div>
+</div>
+
 <!-- Toast container -->
 <div id="toasts"></div>
 
@@ -408,6 +490,7 @@
 <!-- Mobile bottom bar -->
 <div id="mob-bar">
   <button class="mob-btn" id="mob-menu">≡ BOTS</button>
+  <button class="mob-btn" id="mob-scout">🔍</button>
   <div id="mob-status">READY</div>
   <button class="mob-btn pri" id="mob-run">▶ PRINT</button>
 </div>
@@ -972,6 +1055,67 @@ function buildChar(color) {
   return g;
 }
 
+/* The Market Scout — a 7th figure off to the side, reading a newspaper.
+   Clicking him opens the news-sentiment research drawer. */
+let scoutMesh = null;
+function buildScout() {
+  const g = new THREE.Group();
+  g.position.set(-9.5, 0, 3.2);
+  g.rotation.y = 0.6;                 // angled toward the room
+  scene.add(g);
+
+  // the figure (warm ochre smock to stand apart from the blue traders)
+  const fig = buildChar(0xc9a24b);
+  g.add(fig);
+
+  // a little stool
+  const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,0.5,12),
+    new THREE.MeshLambertMaterial({ color:0x2a3650 }));
+  stool.position.set(0,0.25,0.05); stool.castShadow = true; g.add(stool);
+
+  // newspaper held up in front — a tilted white plane with "headlines"
+  const paperTex = makeNewsTexture();
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.95,0.7),
+    new THREE.MeshLambertMaterial({ map: paperTex, side: THREE.DoubleSide }));
+  paper.position.set(0,1.15,0.42); paper.rotation.x = 0.35; g.add(paper);
+  fig.userData.arms.forEach(a => { a.rotation.x = -0.95; });   // both hands up holding it
+
+  // floating label
+  const lab = document.createElement('div');
+  lab.className = 'slbl';
+  lab.innerHTML = `<div class="slbl-name" style="color:#ffcc00">THE SCOUT</div>`+
+                  `<div class="slbl-st" style="color:#8caad2">news intel · tap me</div>`;
+  const labObj = new CSS2DObject(lab); labObj.position.set(0,2.6,0); g.add(labObj);
+
+  // hitbox -> opens research
+  const hb = new THREE.Mesh(new THREE.BoxGeometry(1.6,2.4,1.6),
+    new THREE.MeshBasicMaterial({ visible:false }));
+  hb.position.set(0,1.2,0); hb.userData.botId = 'scout'; g.add(hb); hitboxes.push(hb);
+
+  scoutMesh = { group:g, fig };
+}
+
+/* Newspaper texture — a few brushy headline bars on off-white paper. */
+function makeNewsTexture() {
+  const c = document.createElement('canvas'); c.width = 190; c.height = 140;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e9e4d6'; ctx.fillRect(0,0,190,140);
+  ctx.fillStyle = '#15202e'; ctx.font = 'bold 16px Georgia';
+  ctx.fillText('THE TAPE', 12, 22);
+  ctx.fillStyle = '#33404f';
+  ctx.fillRect(12, 32, 166, 2);
+  for (let i=0;i<8;i++){
+    ctx.fillStyle = 'rgba(30,40,55,'+(0.55+Math.random()*0.3)+')';
+    ctx.fillRect(12, 44+i*11, 40+Math.random()*130, 4);
+  }
+  // a little gold candle doodle
+  ctx.strokeStyle='#b8860b'; ctx.lineWidth=2; ctx.beginPath();
+  ctx.moveTo(150,118); ctx.lineTo(150,134); ctx.stroke();
+  ctx.fillStyle='#d4a017'; ctx.fillRect(145,122,10,9);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /* ═══════════════════════════════
    PARTICLES
 ═══════════════════════════════ */
@@ -1200,6 +1344,7 @@ function handlePick(e) {
   if (!hits.length) return;
   const id = hits[0].object.userData.botId;
   if (!id) return;
+  if (id === 'scout') { openResearch(); return; }
   zoomTo(id); openDetail(id);
 }
 canvas.addEventListener('click', handlePick);
@@ -1262,6 +1407,86 @@ function renderMarket(q) {
   // update log strip briefly
   const gld = q['GLD'];
   if (gld?.price) setLog(`GLD $${gld.price.toFixed(2)}  ${gld.change_pct>=0?'+':''}${gld.change_pct.toFixed(2)}%  · data updated`);
+}
+
+/* ═══════════════════════════════
+   MARKET SCOUT  (news sentiment, polled hourly)
+═══════════════════════════════ */
+const CAT_LABELS = { gold:'GOLD', trump:'TRUMP', geopolitics:'GEO', fed:'FED' };
+let _scoutBusy = false;
+
+function openResearch()  { document.getElementById('research').classList.add('open'); fetchResearch(); }
+function closeResearch() { document.getElementById('research').classList.remove('open'); }
+
+async function fetchResearch(force=false) {
+  if (_scoutBusy) return;
+  _scoutBusy = true;
+  const btn = document.getElementById('rs-refresh');
+  if (btn) { btn.disabled = true; btn.textContent = '↻ scanning…'; }
+  try {
+    const r = await fetch('/api/research' + (force ? '?force=1' : ''));
+    if (r.ok) renderResearch(await r.json());
+  } catch (_) { /* keep last view */ }
+  finally {
+    _scoutBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = '↻ RESCAN'; }
+  }
+}
+
+function biasClass(v) { return v > 8 ? 'pos' : v < -8 ? 'neg' : 'neu'; }
+function biasColor(v) { return v > 8 ? '#00e676' : v < -8 ? '#ff3355' : '#8caad2'; }
+
+function renderResearch(d) {
+  const cls = biasClass(d.bias), col = biasColor(d.bias);
+
+  // top-bar chip (always-visible summary)
+  const chip = document.getElementById('scout-chip');
+  if (chip) {
+    chip.textContent = (d.bias>0?'+':'') + d.bias;
+    chip.className = cls;
+  }
+
+  document.getElementById('rs-bias').textContent  = (d.bias>0?'+':'') + d.bias;
+  document.getElementById('rs-bias').style.color  = col;
+  const lbl = document.getElementById('rs-label');
+  lbl.textContent = (d.label||'—') + ' · GOLD';
+  lbl.style.color = col;
+  document.getElementById('rs-bar-fill').style.left = ((d.bias + 100) / 2) + '%';
+  document.getElementById('rs-counts').textContent =
+    `${d.headline_count||0} headlines · ${d.bullish_count||0}▲  ${d.bearish_count||0}▼  ${d.neutral_count||0}•`;
+
+  // category mini-scores
+  const cats = d.categories || {};
+  document.getElementById('rs-cats').innerHTML = Object.keys(CAT_LABELS).map(k => {
+    const c = cats[k] || { bias:0, count:0 };
+    return `<div class="rs-cat"><div class="rs-cat-n">${CAT_LABELS[k]}</div>`+
+           `<div class="rs-cat-v" style="color:${biasColor(c.bias)}">${(c.bias>0?'+':'')+c.bias}</div></div>`;
+  }).join('');
+
+  // headlines
+  const list = document.getElementById('rs-list');
+  const hs = d.headlines || [];
+  if (!hs.length) {
+    list.innerHTML = `<div class="rs-empty">${d.label==='UNAVAILABLE' ? 'News feeds unreachable right now.' : 'No headlines yet — try Rescan.'}</div>`;
+  } else {
+    list.innerHTML = hs.map(h => {
+      const hc = h.score>0?'pos':h.score<0?'neg':'neu';
+      const sign = h.score>0?`+${h.score}`:`${h.score}`;
+      return `<a class="rs-item" href="${h.link||'#'}" target="_blank" rel="noopener">`+
+        `<div class="rs-dot ${hc}"></div>`+
+        `<div class="rs-txt"><div class="rs-h">${escapeHtml(h.title)}</div>`+
+        `<div class="rs-meta">${(CAT_LABELS[h.cat]||h.cat)} · ${escapeHtml(h.source)} · ${sign}</div></div></a>`;
+    }).join('');
+  }
+
+  const scanned = d.scanned_at ? new Date(d.scanned_at) : null;
+  document.getElementById('rs-scanned').textContent = scanned
+    ? `scanned ${scanned.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} · auto-hourly`
+    : 'auto-refreshes hourly';
+}
+
+function escapeHtml(s) {
+  return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
 
 /* ═══════════════════════════════
@@ -1489,6 +1714,10 @@ function moneyRain() {
 ═══════════════════════════════ */
 document.getElementById('btn-all').addEventListener('click', runAll);
 document.getElementById('mob-run').addEventListener('click', runAll);
+document.getElementById('btn-scout').addEventListener('click', openResearch);
+document.getElementById('mob-scout').addEventListener('click', openResearch);
+document.getElementById('rs-close').addEventListener('click', closeResearch);
+document.getElementById('rs-refresh').addEventListener('click', ()=>fetchResearch(true));
 document.getElementById('btn-back').addEventListener('click', ()=>{ zoomOut(); closeDetail(); });
 document.getElementById('ph-close').addEventListener('click', closeDetail);
 document.getElementById('d-run').addEventListener('click', ()=>{ if (openBot) runBot(openBot); });
@@ -1512,7 +1741,7 @@ window.addEventListener('keydown', e=>{
   if (e.target.tagName==='SELECT' || e.target.tagName==='INPUT') return;
   if (e.code==='Space')      { e.preventDefault(); runAll(); }
   else if (e.key==='r'||e.key==='R') { if (openBot) runBot(openBot); }
-  else if (e.key==='Escape') { zoomOut(); closeDetail(); }
+  else if (e.key==='Escape') { zoomOut(); closeDetail(); closeResearch(); }
 });
 
 /* ═══════════════════════════════
@@ -1540,11 +1769,16 @@ function init() {
     d.className='bdg'; d.id=`bdg-${id}`; d.dataset.id=id; d.title=bot.name;
     badgesEl.appendChild(d);
   });
+  buildScout();
   animate();
 
   // initial market fetch + refresh every 5 minutes
   fetchMarket();
   setInterval(fetchMarket, 5 * 60 * 1000);
+
+  // warm the Scout chip + refresh hourly (server scans hourly too)
+  fetchResearch();
+  setInterval(fetchResearch, 60 * 60 * 1000);
 }
 
 /* Hide the loading screen once the first frame has actually rendered

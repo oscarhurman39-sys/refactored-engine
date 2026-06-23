@@ -20,6 +20,7 @@ import pandas as pd
 import yfinance as yf
 from flask import Flask, jsonify, render_template, request
 
+import research
 from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
 from harness import Backtest, DEFAULT_COST
 from harness.data import generate_synthetic_ohlcv
@@ -28,6 +29,9 @@ from harness.real_data import load_ohlcv_csv
 from harness.realistic_data import generate_garch_ohlcv, generate_cointegrated_pair
 
 app = Flask(__name__)
+
+# Kick off the hourly news-research refresher (background daemon thread).
+research.start_scheduler()
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -219,6 +223,16 @@ def index():
 def api_quotes():
     """Live market quotes for GLD, SPY, BTC-USD, XRP-USD, VIX. Cached 5 min."""
     return jsonify(_fetch_quotes())
+
+
+@app.route("/api/research")
+def api_research():
+    """News-sentiment 'gold bias' from public RSS headlines. Refreshed hourly.
+
+    RESEARCH/EDUCATION ONLY — naive keyword sentiment, not a trade signal.
+    """
+    force = request.args.get("force") == "1"
+    return jsonify(research.get_research(force=force))
 
 
 @app.route("/api/bots")
