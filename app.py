@@ -7,8 +7,10 @@ Then open http://localhost:5000 in a browser.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -26,6 +28,19 @@ from harness.realistic_data import generate_garch_ohlcv, generate_cointegrated_p
 app = Flask(__name__)
 
 # ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+_ROOT = Path(__file__).parent
+
+def _safe(v: float, decimals: int = 4) -> float:
+    """Return rounded float, replacing NaN/Inf with 0 for valid JSON."""
+    if not math.isfinite(v):
+        return 0.0
+    return round(v, decimals)
+
+
+# ---------------------------------------------------------------------------
 # Data cache
 # ---------------------------------------------------------------------------
 
@@ -34,7 +49,7 @@ _cache: dict = {}
 def _get_data(source: str) -> pd.DataFrame:
     if source not in _cache:
         if source == "gld":
-            _cache[source] = load_ohlcv_csv("data/gld_daily.csv")
+            _cache[source] = load_ohlcv_csv(_ROOT / "data" / "gld_daily.csv")
         elif source == "garch":
             _cache[source] = generate_garch_ohlcv(n_days=3650, seed=42)
         else:
@@ -147,11 +162,11 @@ def api_run(bot_id: str):
         return jsonify({
             "bot_id": bot_id, "source": "cointegrated-synthetic",
             "metrics": {
-                "sharpe":       round(comb["sharpe"], 3),
-                "cagr":         round(comb["cagr"], 4),
-                "max_drawdown": round(abs(comb["max_drawdown"]), 4),
+                "sharpe":       _safe(comb["sharpe"], 3),
+                "cagr":         _safe(comb["cagr"], 4),
+                "max_drawdown": _safe(abs(comb["max_drawdown"]), 4),
                 "num_trades":   int(ra.metrics["num_trades"]),
-                "win_rate":     round(ra.metrics["win_rate"], 4),
+                "win_rate":     _safe(ra.metrics["win_rate"], 4),
             },
             "bah_sharpe": 0.0,
             "bah_cagr":   0.0,
@@ -180,14 +195,14 @@ def api_run(bot_id: str):
         "bot_id": bot_id,
         "source": source,
         "metrics": {
-            "sharpe":       round(result.metrics["sharpe"], 3),
-            "cagr":         round(result.metrics["cagr"], 4),
-            "max_drawdown": round(abs(result.metrics["max_drawdown"]), 4),
+            "sharpe":       _safe(result.metrics["sharpe"], 3),
+            "cagr":         _safe(result.metrics["cagr"], 4),
+            "max_drawdown": _safe(abs(result.metrics["max_drawdown"]), 4),
             "num_trades":   int(result.metrics["num_trades"]),
-            "win_rate":     round(result.metrics["win_rate"], 4),
+            "win_rate":     _safe(result.metrics["win_rate"], 4),
         },
-        "bah_sharpe": round(bm["sharpe"], 3),
-        "bah_cagr":   round(bm["cagr"], 4),
+        "bah_sharpe": _safe(bm["sharpe"], 3),
+        "bah_cagr":   _safe(bm["cagr"], 4),
         "verdict":    rep.verdict,
         "gates": {
             "g1": rep.gate1_pass,
