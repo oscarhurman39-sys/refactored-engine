@@ -419,30 +419,32 @@
 </div>
 
 <script>
-  // If the ES module fails to load (CDN down, old browser, etc.)
-  // replace the spinner with a useful message after 8 seconds.
-  setTimeout(function() {
+  // Safety net: if the scene never renders, replace the spinner with a
+  // useful message after 8 seconds.
+  function showLoadError(msg) {
     var lo = document.getElementById('loading');
     if (lo && !lo.classList.contains('out')) {
       lo.innerHTML =
         '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
         '<div class="ld-sub" style="color:#ff8888;max-width:300px;text-align:center;line-height:1.6">' +
-        'Three.js assets failed to initialise.<br>Try a hard-refresh (Ctrl+Shift+R / pull-to-refresh on mobile).</div>';
+        (msg || 'Something failed to load.') + '<br>Try a hard-refresh (pull-to-refresh on mobile).</div>';
     }
-  }, 8000);
-</script>
-<script type="importmap">
-{
-  "imports": {
-    "three":         "/static/vendor/three.module.min.js",
-    "three/addons/": "/static/vendor/jsm/"
   }
-}
+  setTimeout(function() { showLoadError('Scene did not start.'); }, 8000);
 </script>
 
-<script type="module">
-import * as THREE from 'three';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+<!-- Classic UMD builds loaded as plain scripts — no ES modules / importmap.
+     This is far more robust on mobile browsers + with the service worker. -->
+<script src="/static/vendor/three.umd.min.js"></script>
+<script src="/static/vendor/CSS2DRenderer.global.js"></script>
+
+<script>
+if (typeof THREE === 'undefined') {
+  showLoadError('3D engine (Three.js) failed to load.');
+  throw new Error('THREE global not available');
+}
+const CSS2DRenderer = THREE.CSS2DRenderer;
+const CSS2DObject   = THREE.CSS2DObject;
 
 /* ═══════════════════════════════
    BOT CONFIG  (mirrors Flask BOTS)
@@ -1276,6 +1278,14 @@ function hideLoading() {
 }
 
 init();
+
+/* Register the service worker (enables "add to home screen" + offline).
+   Network-first for HTML means the UI is never served stale. */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
