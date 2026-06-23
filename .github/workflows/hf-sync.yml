@@ -19,7 +19,7 @@ jobs:
           git remote add hf https://Oscccccc:${HF_TOKEN}@huggingface.co/spaces/Oscccccc/Botbase
           # Create a clean orphan commit so HF never sees binary files from old history
           git checkout --orphan hf-deploy
-          rm -f harness_validation.png
+          rm -f harness_validation.png static/icon-192.png static/icon-512.png
           git add -A
           git config user.email "deploy@botbase"
           git config user.name "BotBase Deploy"
