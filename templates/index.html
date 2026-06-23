@@ -614,18 +614,37 @@ const store = (() => {
 ═══════════════════════════════ */
 const canvas = document.getElementById('c');
 const scene  = new THREE.Scene();
-scene.background = new THREE.Color(0x04080f);
-scene.fog = new THREE.FogExp2(0x030710, 0.015);
 
-const FRUSTUM = 15;
+/* ── Painterly "blue period" backdrop ──
+   A soft vertical gradient drawn to a canvas, used as the scene
+   background. Deep midnight blue up top melting into a warmer steel
+   blue near the horizon — Picasso blue, not server-room black. */
+function makeGradientTexture() {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, '#0b1d33');   // deep midnight
+  g.addColorStop(0.45, '#16395c');  // cobalt
+  g.addColorStop(0.8, '#27557d');   // steel blue
+  g.addColorStop(1.0, '#3a6d96');   // lighter horizon
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+scene.background = makeGradientTexture();
+scene.fog = new THREE.FogExp2(0x1a3a5c, 0.022);
+
+const FRUSTUM = 16.5;
 let aspect = innerWidth / innerHeight;
 const camera = new THREE.OrthographicCamera(
   -FRUSTUM*aspect/2,  FRUSTUM*aspect/2,
    FRUSTUM/2,        -FRUSTUM/2,
   0.1, 300
 );
-camera.position.set(14, 12, 14);
-camera.lookAt(0, 0, 0);
+camera.position.set(14, 12.5, 15);
+camera.lookAt(0, 1, -0.5);
 
 let renderer;
 try {
@@ -644,16 +663,22 @@ lr.setSize(innerWidth, innerHeight);
 lr.domElement.id = 'lr';
 document.body.appendChild(lr.domElement);
 
-/* ── Lighting ── */
-scene.add(new THREE.AmbientLight(0x0e1c34, 4.5));
-const sun = new THREE.DirectionalLight(0x8899bb, 2.0);
-sun.position.set(14, 24, 14); sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left:-24, right:24, top:24, bottom:-24, near:.5, far:90 });
+/* ── Lighting (painterly: cool blue ambient + warm key) ── */
+scene.add(new THREE.AmbientLight(0x3a5878, 2.6));
+// Warm "studio window" key light raking across the floor
+const sun = new THREE.DirectionalLight(0xffe8c4, 2.3);
+sun.position.set(10, 20, 12); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left:-18, right:18, top:18, bottom:-18, near:.5, far:80 });
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0x1a2a44, .7);
-fill.position.set(-10, 8, -10);
+// Cool fill from the opposite side keeps shadows blue, not black
+const fill = new THREE.DirectionalLight(0x4d77a8, 1.1);
+fill.position.set(-12, 9, -8);
 scene.add(fill);
+// Soft overhead bounce
+const bounce = new THREE.HemisphereLight(0x6f93bd, 0x14233a, 0.8);
+scene.add(bounce);
 
 /* ── Helper: box mesh ── */
 function mkBox(w, h, d, color, emissive=0, ei=0) {
@@ -663,52 +688,108 @@ function mkBox(w, h, d, color, emissive=0, ei=0) {
   );
 }
 
+/* Painterly floorboard texture — brushy blue planks drawn to a canvas. */
+function makeFloorTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1f3f60'; ctx.fillRect(0, 0, 512, 512);
+  // wide painted planks with slight tonal variation + brush streaks
+  const planks = 8, ph = 512 / planks;
+  const tones = ['#24496e', '#28527a', '#21456a', '#2b5681', '#1e3f63'];
+  for (let i = 0; i < planks; i++) {
+    ctx.fillStyle = tones[i % tones.length];
+    ctx.fillRect(0, i * ph, 512, ph - 2);
+    // brush streaks
+    for (let s = 0; s < 40; s++) {
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.015 + Math.random() * 0.03) + ')';
+      ctx.lineWidth = 1 + Math.random() * 2;
+      const y = i * ph + Math.random() * ph;
+      ctx.beginPath();
+      ctx.moveTo(Math.random() * 512, y);
+      ctx.lineTo(Math.random() * 512, y + (Math.random() - 0.5) * 6);
+      ctx.stroke();
+    }
+    // plank seam shadow
+    ctx.fillStyle = 'rgba(8,18,32,0.5)';
+    ctx.fillRect(0, (i + 1) * ph - 2, 512, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /* ═══════════════════════════════
-   ROOM
+   ROOM  (clean painterly studio)
 ═══════════════════════════════ */
 function buildRoom() {
-  // Floor
-  const fl = mkBox(28, .18, 24, 0x070d1e);
-  fl.position.set(0,-.09,0); fl.receiveShadow = true; scene.add(fl);
-  const grid = new THREE.GridHelper(28, 28, 0x0f1e30, 0x0f1e30);
-  grid.position.y = .01; scene.add(grid);
+  // Painted wooden floor
+  const floorMat = new THREE.MeshLambertMaterial({ map: makeFloorTexture() });
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(34, 0.3, 28), floorMat);
+  floor.position.set(0, -0.15, 0); floor.receiveShadow = true; scene.add(floor);
 
-  // Walls
-  const wB = mkBox(28, 11, .18, 0x060b18); wB.position.set(0, 5.5, -12); scene.add(wB);
-  const wL = mkBox(.18, 11, 24, 0x060b18); wL.position.set(-14, 5.5, 0); scene.add(wL);
+  // A soft rug under the whole bot cluster — warm ochre to pop against blue
+  const rug = new THREE.Mesh(
+    new THREE.BoxGeometry(15.5, 0.04, 11),
+    new THREE.MeshLambertMaterial({ color: 0x8a6a3a })
+  );
+  rug.position.set(0, 0.02, -0.4); rug.receiveShadow = true; scene.add(rug);
+  const rugBorder = new THREE.Mesh(
+    new THREE.BoxGeometry(16.2, 0.03, 11.7),
+    new THREE.MeshLambertMaterial({ color: 0x6f4f2a })
+  );
+  rugBorder.position.set(0, 0.015, -0.4); scene.add(rugBorder);
 
-  // Neon wall accents
-  [[0,1.8,-11.9, 27.6,.05,.05],[0,3.4,-11.9, 27.6,.05,.05]].forEach(([x,y,z,w,h,d]) => {
-    const s = mkBox(w,h,d, 0, 0x0044dd, 1.6); s.position.set(x,y,z); scene.add(s);
-  });
-  [[-13.9,1.8,0, .05,.05,23.6],[-13.9,3.4,0, .05,.05,23.6]].forEach(([x,y,z,w,h,d]) => {
-    const s = mkBox(w,h,d, 0, 0x002299, 1.2); s.position.set(x,y,z); scene.add(s);
-  });
+  // Two simple plaster walls (no neon, no racks)
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0x244562 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(34, 12, 0.3), wallMat);
+  back.position.set(0, 6, -13); back.receiveShadow = true; scene.add(back);
+  const left = new THREE.Mesh(new THREE.BoxGeometry(0.3, 12, 28), wallMat);
+  left.position.set(-17, 6, 0); left.receiveShadow = true; scene.add(left);
 
-  // Ceiling beams
-  for (let x=-9; x<=9; x+=6) {
-    const b = mkBox(.3,.28,24, 0x09111f); b.position.set(x,8,0); scene.add(b);
+  // A big framed "painting" on the back wall — a nod to the studio vibe.
+  // Deep cobalt canvas with a pale crescent (very loosely "the blue church").
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(7, 4.6, 0.2),
+    new THREE.MeshLambertMaterial({ color: 0x2e1f12 }));
+  frame.position.set(0, 6.2, -12.8); scene.add(frame);
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 3.9), makeArtMaterial());
+  art.position.set(0, 6.2, -12.68); scene.add(art);
+
+  // A warm window of light on the back wall (the "studio window")
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 6.2),
+    new THREE.MeshBasicMaterial({ color: 0xffe7bd, transparent: true, opacity: 0.5 }));
+  win.position.set(-11.5, 6, -12.78); scene.add(win);
+}
+
+/* The little painting on the wall — drawn to a canvas, blue-period palette. */
+function makeArtMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 252; c.height = 156;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 156);
+  g.addColorStop(0, '#0c2747'); g.addColorStop(1, '#1d4b73');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 252, 156);
+  // a pale moon
+  ctx.fillStyle = 'rgba(220,228,240,0.9)';
+  ctx.beginPath(); ctx.arc(186, 44, 20, 0, Math.PI * 2); ctx.fill();
+  // a loose dark "church/house" silhouette
+  ctx.fillStyle = '#0a1c30';
+  ctx.fillRect(40, 92, 60, 50);
+  ctx.beginPath(); ctx.moveTo(40, 92); ctx.lineTo(70, 60); ctx.lineTo(100, 92); ctx.fill();
+  ctx.fillRect(112, 104, 34, 38);
+  // brushy ground
+  ctx.strokeStyle = 'rgba(120,150,185,0.5)'; ctx.lineWidth = 3;
+  for (let i = 0; i < 12; i++) {
+    ctx.beginPath();
+    const y = 142 + (Math.random() - 0.5) * 6;
+    ctx.moveTo(Math.random() * 252, y); ctx.lineTo(Math.random() * 252, y);
+    ctx.stroke();
   }
-  // Ceiling lights + point lights
-  [[-5,-2],[5,-2]].forEach(([x,z]) => {
-    const st = mkBox(8,.07,.22, 0, 0x99ccff, 1.4); st.position.set(x,7.9,z); scene.add(st);
-    const pl = new THREE.PointLight(0x223355, 1.4, 16); pl.position.set(x,7.3,z); scene.add(pl);
-  });
-
-  // Server racks
-  [-10,-6,-2,2,6,10].forEach(x => {
-    const rack = mkBox(1.7,4.2,.85, 0x0a1424);
-    rack.position.set(x,2.1,-11.5); rack.castShadow = true; scene.add(rack);
-    const panel = mkBox(1.5,3.9,.05, 0x0d1d35); panel.position.set(x,2.1,-11.07); scene.add(panel);
-    const lcols = [0x00ff88,0x0088ff,0xff4400,0xffcc00];
-    for (let i=0; i<10; i++) {
-      const led = mkBox(.07,.07,.04, 0, lcols[Math.floor(Math.random()*4)], 1.6);
-      led.position.set(x+(Math.random()-.5)*.95, .35+i*.38, -11.04); scene.add(led);
-    }
-  });
-
-  // Floor trim neon
-  const trim = mkBox(28,.04,.06, 0, 0x003399, 1.2); trim.position.set(0,.02,-12); scene.add(trim);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshLambertMaterial({ map: tex });
 }
 
 /* ═══════════════════════════════
@@ -766,24 +847,27 @@ function buildStation(id, bot) {
   const monMat   = new THREE.MeshLambertMaterial({ color:0x030b18, emissive:new THREE.Color(bot.hex), emissiveIntensity:.1 });
   const monitor  = new THREE.Mesh(new THREE.BoxGeometry(1.15,.72,.05), monMat);
   monitor.position.set(-.1,1.42,.03); g.add(monitor);
-  for (let i=0; i<6; i++) {
-    const ln = mkBox(.7+Math.random()*.25,.024,.01, 0, bot.hex, .2+Math.random()*.14);
-    ln.position.set(-.1+(Math.random()-.5)*.1, 1.12+i*.12, .065); g.add(ln);
+  for (let i=0; i<3; i++) {
+    const ln = mkBox(.7+Math.random()*.25,.03,.01, 0, bot.hex, .25+Math.random()*.12);
+    ln.position.set(-.1+(Math.random()-.5)*.1, 1.22+i*.18, .065); g.add(ln);
   }
 
   /* keyboard */
   const kb = mkBox(.88,.03,.3, 0x0c1626); kb.position.set(.48,.9,-.01); g.add(kb);
 
-  /* character */
-  const charGrp = buildChar(bot.hex); charGrp.position.set(.62,.84,-.2); g.add(charGrp);
+  /* character — a little artist standing behind the desk */
+  const charGrp = buildChar(bot.hex);
+  charGrp.position.set(0.1, 0, -1.05);
+  charGrp.userData.baseY = 0; charGrp.userData.baseX = 0.1;
+  g.add(charGrp);
 
-  /* beacon pole */
-  const pole = mkBox(.05,1.45,.05, 0x101d32); pole.position.set(-1.45,1.52,-.94); g.add(pole);
+  /* status lamp on the desk corner (glows with state) */
+  const lampStand = mkBox(.04,.42,.04, 0x2a3447); lampStand.position.set(-1.05,1.06,0); g.add(lampStand);
   const beaconMat   = new THREE.MeshBasicMaterial({ color:0x1a2a3a });
-  const beacon      = new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.2), beaconMat);
-  beacon.position.set(-1.45,2.32,-.94); g.add(beacon);
-  const beaconLight = new THREE.PointLight(0x1a2a3a, 0, 4.5);
-  beaconLight.position.set(-1.45,2.52,-.94); g.add(beaconLight);
+  const beacon      = new THREE.Mesh(new THREE.SphereGeometry(.13,16,12), beaconMat);
+  beacon.position.set(-1.05,1.34,0); g.add(beacon);
+  const beaconLight = new THREE.PointLight(0x1a2a3a, 0, 4.0);
+  beaconLight.position.set(-1.05,1.46,0); g.add(beaconLight);
 
   /* trade-execution flash light  (triggers on 'done') */
   const flashLight = new THREE.PointLight(0xffffff, 0, 6);
@@ -797,14 +881,14 @@ function buildStation(id, bot) {
     `<div class="slbl-st"   style="color:#253545">IDLE</div>`+
     `<div class="slbl-pnl"  style="color:#253545">—</div>`;
   const labelObj = new CSS2DObject(labelDiv);
-  labelObj.position.set(0,3.2,0); g.add(labelObj);
+  labelObj.position.set(0,2.7,0); g.add(labelObj);
 
   /* result bubble (CSS2D) */
   const bubDiv = document.createElement('div');
   bubDiv.className = 'sbub'; bubDiv.style.borderColor = bot.cssColor; bubDiv.style.display = 'none';
   bubDiv.innerHTML = `<div class="sbub-h">${bot.name}</div><div class="sbub-v" style="color:${bot.cssColor}">—</div>`;
   bubDiv.addEventListener('click', () => openDetail(id));
-  const bubObj = new CSS2DObject(bubDiv); bubObj.position.set(0,4.0,0); g.add(bubObj);
+  const bubObj = new CSS2DObject(bubDiv); bubObj.position.set(0,3.4,0); g.add(bubObj);
 
   /* hitbox */
   const hb = new THREE.Mesh(new THREE.BoxGeometry(4.0,2.9,3.6), new THREE.MeshBasicMaterial({ visible:false }));
@@ -818,18 +902,73 @@ function buildStation(id, bot) {
   };
 }
 
+/* A little painterly artist-trader. Feet at y=0 so the group sits on
+   the floor. ~1.5 units tall. Accent `color` = the bot's hue (their
+   smock + beret), blue-period skin, dark trousers. Returns a group with
+   userData.arms for animation. */
 function buildChar(color) {
-  const g  = new THREE.Group();
-  const bm = new THREE.MeshLambertMaterial({ color:0x18304a });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(.22,.34,.16), bm); body.position.y=.19; g.add(body);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(.2,.2,.2), new THREE.MeshLambertMaterial({ color:0x1e3352 }));
-  head.position.y=.47; g.add(head);
-  const face = new THREE.Mesh(new THREE.BoxGeometry(.13,.11,.01), new THREE.MeshBasicMaterial({ color }));
-  face.position.set(0,.47,.103); g.add(face);
-  [-1,1].forEach(side => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(.07,.26,.07), bm);
-    arm.position.set(side*.145,.16,0); arm.rotation.z = side*-.14; g.add(arm);
+  const g = new THREE.Group();
+  const accent   = new THREE.Color(color);
+  const smockMat = new THREE.MeshLambertMaterial({ color: accent });
+  const darkMat  = new THREE.MeshLambertMaterial({ color: 0x1b2f48 });   // trousers
+  const skinMat  = new THREE.MeshLambertMaterial({ color: 0xb6a7b0 });   // muted blue-period skin
+  const beretMat = new THREE.MeshLambertMaterial({ color: accent.clone().multiplyScalar(0.7) });
+
+  const part = (w,h,d,mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+    m.castShadow = true; return m;
+  };
+
+  // legs
+  [-1,1].forEach(s => {
+    const leg = part(0.16, 0.55, 0.18, darkMat);
+    leg.position.set(s*0.13, 0.275, 0); g.add(leg);
+    const shoe = part(0.2, 0.1, 0.28, new THREE.MeshLambertMaterial({ color:0x12233a }));
+    shoe.position.set(s*0.13, 0.05, 0.04); g.add(shoe);
   });
+
+  // torso (the smock — bot's colour)
+  const torso = part(0.46, 0.6, 0.26, smockMat);
+  torso.position.y = 0.86; g.add(torso);
+  // collar
+  const collar = part(0.3, 0.08, 0.28, new THREE.MeshLambertMaterial({ color:0xe8e2d6 }));
+  collar.position.y = 1.14; g.add(collar);
+
+  // arms — stored for animation (resting on the desk)
+  const arms = [];
+  [-1,1].forEach(s => {
+    const pivot = new THREE.Group();
+    pivot.position.set(s*0.3, 1.08, 0);
+    const arm = part(0.13, 0.5, 0.13, smockMat);
+    arm.position.y = -0.22; pivot.add(arm);
+    const hand = part(0.12, 0.12, 0.12, skinMat);
+    hand.position.y = -0.46; pivot.add(hand);
+    pivot.rotation.x = -0.5;           // reaching forward to the desk
+    g.add(pivot); arms.push(pivot);
+  });
+
+  // neck + head
+  const neck = part(0.12, 0.1, 0.12, skinMat); neck.position.y = 1.2; g.add(neck);
+  const head = part(0.34, 0.36, 0.32, skinMat); head.position.y = 1.43; g.add(head);
+
+  // simple face — two eyes (a little soul)
+  [-1,1].forEach(s => {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.07,0.02),
+      new THREE.MeshBasicMaterial({ color:0x14202f }));
+    eye.position.set(s*0.08, 1.46, 0.17); g.add(eye);
+  });
+  // a tiny moustache-ish brow for character
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.03,0.02),
+    new THREE.MeshBasicMaterial({ color:0x223247 }));
+  brow.position.set(0, 1.53, 0.17); g.add(brow);
+
+  // the BERET — artist signature, tilted
+  const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.1, 16), beretMat);
+  beret.position.set(0.04, 1.64, -0.01); beret.rotation.z = 0.22; beret.castShadow = true; g.add(beret);
+  const nub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8), beretMat);
+  nub.position.set(0.04, 1.72, -0.01); g.add(nub);
+
+  g.userData.arms = arms;
   return g;
 }
 
@@ -958,17 +1097,28 @@ function animate() {
       m.beaconLight.intensity = 2.6*(.5+.5*Math.sin(t*9+off));
     }
 
-    /* character animation per state */
+    /* character animation per state (feet stay on the floor: baseY=0) */
+    const cg = m.charGrp, baseY = cg.userData.baseY ?? 0, baseX = cg.userData.baseX ?? 0;
+    const arms = cg.userData.arms || [];
     if (s==='running') {
-      m.charGrp.position.y = .84+Math.sin(t*7+off*2)*.025;
-      m.charGrp.rotation.y = Math.sin(t*1.5+off)*.22;
+      cg.position.y = baseY + Math.abs(Math.sin(t*6+off*2))*.05;   // busy little bounce
+      cg.position.x = baseX;
+      cg.rotation.y = Math.sin(t*1.4+off)*.12;
+      // arms working at the desk
+      arms.forEach((a,i)=>{ a.rotation.x = -0.5 + Math.sin(t*9 + i*Math.PI + off)*0.35; });
     } else if (s==='idle') {
-      m.charGrp.position.y = .84+Math.sin(t*1.1+off)*.006;
-      m.charGrp.rotation.y = Math.sin(t*.32+off)*.08;
+      cg.position.y = baseY + Math.sin(t*1.1+off)*.012;            // gentle breathing
+      cg.position.x = baseX;
+      cg.rotation.y = Math.sin(t*.3+off)*.1;
+      arms.forEach((a,i)=>{ a.rotation.x = -0.5 + Math.sin(t*1.1 + i + off)*0.06; });
     } else if (s==='done') {
-      m.charGrp.position.y = .84; m.charGrp.rotation.y = 0;
+      cg.position.y = baseY + Math.abs(Math.sin(t*3+off))*.06;     // happy little hop
+      cg.position.x = baseX; cg.rotation.y = 0;
+      arms.forEach(a=>{ a.rotation.x = -2.2; });                   // arms up, celebrating
     } else if (s==='error') {
-      m.charGrp.position.x = (Math.random()-.5)*.04;
+      cg.position.y = baseY;
+      cg.position.x = baseX + (Math.random()-.5)*.05;              // frustrated shake
+      arms.forEach(a=>{ a.rotation.x = -0.2; });
     }
 
     /* monitor flicker (running) */
@@ -1016,13 +1166,13 @@ function animate() {
 /* ═══════════════════════════════
    CAMERA CONTROLS
 ═══════════════════════════════ */
-const camLook   = new THREE.Vector3(0,0,0);
+const camLook   = new THREE.Vector3(0,1,-0.5);
 let   camTarget = null;
-const CAM_OVERVIEW = { pos:new THREE.Vector3(14,12,14), look:new THREE.Vector3(0,0,0) };
+const CAM_OVERVIEW = { pos:new THREE.Vector3(14,12.5,15), look:new THREE.Vector3(0,1,-0.5) };
 
 function zoomTo(id) {
   const gp = meshes[id].group.position;
-  camTarget = { pos:new THREE.Vector3(gp.x+6,gp.y+5,gp.z+6), look:new THREE.Vector3(gp.x,gp.y+1.2,gp.z) };
+  camTarget = { pos:new THREE.Vector3(gp.x+5.5,gp.y+4.5,gp.z+6), look:new THREE.Vector3(gp.x,gp.y+1.3,gp.z-0.4) };
   document.getElementById('btn-back').style.display = 'block';
 }
 function zoomOut() {
