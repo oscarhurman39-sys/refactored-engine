@@ -1,6 +1,6 @@
 {
-  "name": "BotBase — Strategy Command",
-  "short_name": "BotBase",
+  "name": "Money Printer",
+  "short_name": "Money Printer",
   "description": "Trading strategy backtesting dashboard. Research use only — no live trading.",
   "start_url": "/",
   "display": "standalone",
