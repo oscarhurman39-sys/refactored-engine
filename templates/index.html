@@ -377,14 +377,59 @@
     .ld-fill { height:100%; background:var(--green); animation:ldfl 1.4s ease-out forwards; }
     @keyframes ldfl { from{width:0} to{width:100%} }
 
+    /* ── Source assignment strip ─── */
+    #src-strip {
+      position:fixed; top:var(--bar-h); left:0; right:0;
+      background:var(--surface); border-bottom:1px solid var(--border);
+      backdrop-filter:blur(18px); z-index:150;
+      transform:translateY(-100%);
+      transition:transform .3s cubic-bezier(.4,0,.2,1);
+      padding:8px 12px 10px;
+    }
+    #src-strip.open { transform:translateY(0); }
+    #ss-hdr {
+      display:flex; align-items:center; justify-content:space-between;
+      padding-bottom:7px; font-size:8px; letter-spacing:1.5px; color:var(--muted);
+    }
+    #ss-close { background:none; border:none; color:var(--muted); cursor:pointer; font-size:13px; padding:0 2px; }
+    #ss-close:hover { color:var(--text); }
+    .ss-zones { display:flex; gap:5px; }
+    .ss-zone {
+      flex:1; border:1px dashed rgba(60,120,255,.14); border-radius:6px;
+      padding:6px 7px; min-height:40px;
+      transition:border-color .2s, background .2s;
+    }
+    .ss-zone.global-zone { flex:1.5; border-style:solid; border-color:rgba(60,120,255,.22); }
+    .ss-zone.dragover { border-color:var(--blue); background:rgba(64,160,255,.07); border-style:solid; }
+    .ss-zone-lbl { font-size:8px; letter-spacing:1.5px; color:var(--muted); text-transform:uppercase; margin-bottom:5px; white-space:nowrap; }
+    .ss-bots { display:flex; flex-wrap:wrap; gap:3px; min-height:18px; }
+    .ss-chip {
+      font-size:9px; font-weight:900; letter-spacing:.5px;
+      padding:2px 6px; border-radius:3px; cursor:grab;
+      border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.04);
+      user-select:none; transition:opacity .15s, transform .1s;
+    }
+    .ss-chip:hover { opacity:.75; }
+    .ss-chip.ss-dragging { opacity:.3; transform:scale(.9); }
+    #btn-assign {
+      background:rgba(255,255,255,.04); border:1px solid var(--border);
+      border-radius:5px; color:var(--muted); font-family:inherit;
+      font-size:10px; letter-spacing:1px; padding:7px 10px; cursor:pointer;
+      white-space:nowrap; transition:all .2s;
+    }
+    #btn-assign:hover { border-color:var(--blue); color:var(--blue); }
+    #btn-assign.active { border-color:var(--blue); color:var(--blue); background:rgba(64,160,255,.1); }
+
     /* ── Responsive ──────────────── */
     @media (max-width:700px) {
       :root { --panel-w:100vw; }
       #sidebar  { display:none; }
       #gstats   { display:none; }
       #btn-all  { display:none; }
-      #btn-scout{ display:none; }
-      #src      { display:none; }
+      #btn-scout  { display:none; }
+      #btn-assign { display:none; }
+      #src-strip  { display:none !important; }
+      #src        { display:none; }
       #mob-bar  { display:flex; }
       #btn-sb-open { display:block; }
       #toasts   { top:auto; bottom:calc(var(--log-h) + 60px); right:10px; }
@@ -422,8 +467,17 @@
     <option value="synthetic">Synthetic</option>
   </select>
   <span id="live-badge" style="display:none;font-size:9px;letter-spacing:1.5px;color:#00e676;text-shadow:0 0 8px #00e676;font-weight:900;animation:blink 1.8s infinite">LIVE</span>
+  <button id="btn-assign" title="Assign data sources to individual bots">⊞ SOURCES</button>
   <button id="btn-scout" title="Market Scout — news sentiment">🔍 SCOUT <span id="scout-chip"></span></button>
   <button id="btn-all">▶ PRINT $$$</button>
+</div>
+
+<div id="src-strip">
+  <div id="ss-hdr">
+    <span>PER-BOT SOURCE ASSIGN · drag a bot chip to its data source</span>
+    <button id="ss-close">✕</button>
+  </div>
+  <div class="ss-zones" id="ss-zones"></div>
 </div>
 
 <button id="btn-back">← OVERVIEW</button>
@@ -709,6 +763,16 @@ const ST = {
   label: { idle:'IDLE',    running:'ANALYZING', done:'COMPLETE', error:'ERROR' },
 };
 
+const STATUS = Object.freeze({ IDLE:'idle', RUNNING:'running', DONE:'done', ERROR:'error' });
+
+const SOURCES = [
+  { id:'global',    label:'GLOBAL ↑',   note:'follows top-bar dropdown' },
+  { id:'gld',       label:'GLD DAILY'   },
+  { id:'gld_live',  label:'LIVE ⚡'     },
+  { id:'garch',     label:'GARCH'       },
+  { id:'synthetic', label:'SYNTHETIC'   },
+];
+
 /* ═══════════════════════════════
    LIGHTWEIGHT STORE
    (Zustand-pattern, zero deps)
@@ -717,7 +781,7 @@ const store = (() => {
   const subs = [];
   let _s = {
     bots: Object.fromEntries(Object.keys(BOTS).map(id => [id, {
-      id, state:'idle', result:null, log:[],
+      id, state: STATUS.IDLE, result: null, log: [], botSource: null,
     }])),
     source: 'gld',
   };
@@ -1617,6 +1681,72 @@ function renderScoutBacktest(d) {
 }
 
 /* ═══════════════════════════════
+   SOURCE ASSIGNMENT STRIP
+═══════════════════════════════ */
+let stripOpen = false;
+function toggleStrip(force) {
+  stripOpen = force !== undefined ? force : !stripOpen;
+  document.getElementById('src-strip').classList.toggle('open', stripOpen);
+  document.getElementById('btn-assign').classList.toggle('active', stripOpen);
+}
+
+function makeChip(id) {
+  const bot = BOTS[id];
+  const chip = document.createElement('div');
+  chip.className = 'ss-chip';
+  chip.id = `chip-${id}`;
+  chip.textContent = bot.name;
+  chip.style.color = bot.cssColor;
+  chip.style.borderColor = bot.cssColor + '55';
+  chip.draggable = true;
+  chip.addEventListener('dragstart', e => {
+    e.dataTransfer.setData('botId', id);
+    setTimeout(() => chip.classList.add('ss-dragging'), 0);
+  });
+  chip.addEventListener('dragend', () => chip.classList.remove('ss-dragging'));
+  return chip;
+}
+
+function moveChipToZone(id, zoneId) {
+  const chip = document.getElementById(`chip-${id}`) || makeChip(id);
+  const target = document.getElementById(`sz-${zoneId}`);
+  if (target && chip.parentNode !== target) target.appendChild(chip);
+}
+
+function assignBotSource(id, srcId) {
+  const next = srcId === 'global' ? null : srcId;
+  if (store.getBot(id).botSource === next) return;
+  store.setBot(id, { botSource: next });
+  moveChipToZone(id, srcId);
+  setLog(`${BOTS[id].name} → ${next ? next : 'global source'}`);
+}
+
+function buildAssignStrip() {
+  const container = document.getElementById('ss-zones');
+  SOURCES.forEach(src => {
+    const zone = document.createElement('div');
+    zone.className = 'ss-zone' + (src.id === 'global' ? ' global-zone' : '');
+    zone.innerHTML =
+      `<div class="ss-zone-lbl">${src.label}` +
+      (src.note ? `<br><span style="opacity:.5;font-style:italic;font-size:7px">${src.note}</span>` : '') +
+      `</div><div class="ss-bots" id="sz-${src.id}"></div>`;
+    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+    zone.addEventListener('dragleave', e => {
+      if (!zone.contains(e.relatedTarget)) zone.classList.remove('dragover');
+    });
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      zone.classList.remove('dragover');
+      const id = e.dataTransfer.getData('botId');
+      if (id) assignBotSource(id, src.id);
+    });
+    container.appendChild(zone);
+  });
+  // all bots start in the global zone (no per-bot override)
+  Object.keys(BOTS).forEach(id => moveChipToZone(id, 'global'));
+}
+
+/* ═══════════════════════════════
    SIDEBAR
 ═══════════════════════════════ */
 let sidebarOpen = true;
@@ -1765,27 +1895,28 @@ function drawChart(r, color) {
    API
 ═══════════════════════════════ */
 async function runBot(id) {
-  if (store.getBot(id).state==='running') return;
-  store.setBot(id, { state:'running', result:null, log:[] });
+  if (store.getBot(id).state === STATUS.RUNNING) return;
+  store.setBot(id, { state: STATUS.RUNNING, result: null, log: [] });
   syncStation(id); refreshDetail(); updateSidebar(); updateBadge(id);
   setLog(`${BOTS[id].name} · RUNNING`);
   const ctrl = new AbortController();
-  const timer = setTimeout(()=>ctrl.abort(), 45000);   // 45s safety timeout
+  const timer = setTimeout(() => ctrl.abort(), 45000);
+  const src = store.getBot(id).botSource || store.get().source;
   try {
     const res = await fetch(`/api/run/${id}`, {
-      method:'POST', headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ source: store.get().source }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: src }),
       signal: ctrl.signal,
     });
-    const data = await res.json().catch(()=>({}));
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    store.setBot(id, { state:'done', result:data });
+    store.setBot(id, { state: STATUS.DONE, result: data });
     const cagr = data.metrics.cagr;
-    toast(`${BOTS[id].name}: ${(cagr>=0?'+':'')+(cagr*100).toFixed(1)}% CAGR · ${data.verdict}`, cagr>=0?'t-ok':'t-warn');
-    if (cagr > 0) moneyRain();   // 🎉 it printed!
+    toast(`${BOTS[id].name}: ${(cagr >= 0 ? '+' : '') + (cagr * 100).toFixed(1)}% CAGR · ${data.verdict}`, cagr >= 0 ? 't-ok' : 't-warn');
+    if (cagr > 0) moneyRain();
   } catch (err) {
-    const msg = err.name==='AbortError' ? 'timed out (45s)' : err.message;
-    store.setBot(id, { state:'error', log:[`Error: ${msg}`] });
+    const msg = err.name === 'AbortError' ? 'timed out (45s)' : err.message;
+    store.setBot(id, { state: STATUS.ERROR, log: [`Error: ${msg}`] });
     toast(`${BOTS[id].name} failed: ${msg}`, 't-err');
   } finally {
     clearTimeout(timer);
@@ -1801,8 +1932,8 @@ async function runAll() {
   const btn=document.getElementById('btn-all'); btn.disabled=true; btn.textContent='⏳ PRINTING…';
   setLog('ALL AGENTS ACTIVATED · PARALLEL BURN');
   Object.keys(BOTS).forEach(id => {
-    if (store.getBot(id).state!=='running') {
-      store.setBot(id,{state:'idle',result:null,log:[]}); syncStation(id); updateBadge(id); meshes[id].bubDiv.style.display='none';
+    if (store.getBot(id).state !== STATUS.RUNNING) {
+      store.setBot(id, { state: STATUS.IDLE, result: null, log: [] }); syncStation(id); updateBadge(id); meshes[id].bubDiv.style.display = 'none';
     }
   });
   await Promise.allSettled(Object.keys(BOTS).map((id,i)=>new Promise(res=>setTimeout(()=>runBot(id).then(res).catch(res),i*130))));
@@ -1840,6 +1971,8 @@ function moneyRain() {
 /* ═══════════════════════════════
    EVENT BINDINGS
 ═══════════════════════════════ */
+document.getElementById('btn-assign').addEventListener('click', () => toggleStrip());
+document.getElementById('ss-close').addEventListener('click', () => toggleStrip(false));
 document.getElementById('btn-all').addEventListener('click', runAll);
 document.getElementById('mob-run').addEventListener('click', runAll);
 document.getElementById('btn-scout').addEventListener('click', openResearch);
@@ -1850,11 +1983,11 @@ document.getElementById('rs-bt-run').addEventListener('click', runScoutBacktest)
 document.getElementById('btn-back').addEventListener('click', ()=>{ zoomOut(); closeDetail(); });
 document.getElementById('ph-close').addEventListener('click', closeDetail);
 document.getElementById('d-run').addEventListener('click', ()=>{ if (openBot) runBot(openBot); });
-document.getElementById('d-reset').addEventListener('click', ()=>{
-  if (!openBot||store.getBot(openBot).state==='running') return;
-  store.setBot(openBot,{state:'idle',result:null,log:[]});
+document.getElementById('d-reset').addEventListener('click', () => {
+  if (!openBot || store.getBot(openBot).state === STATUS.RUNNING) return;
+  store.setBot(openBot, { state: STATUS.IDLE, result: null, log: [] });
   syncStation(openBot); refreshDetail(); updateSidebar(); updateBadge(openBot);
-  meshes[openBot].bubDiv.style.display='none';
+  meshes[openBot].bubDiv.style.display = 'none';
 });
 document.getElementById('src').addEventListener('change', e=>{
   store.set(s=>({...s,source:e.target.value}));
@@ -1891,6 +2024,7 @@ window.addEventListener('resize', ()=>{
 function init() {
   buildRoom();
   buildSidebarRows();
+  buildAssignStrip();
   const badgesEl = document.getElementById('badges');
   Object.entries(BOTS).forEach(([id, bot]) => {
     buildStation(id, bot);
