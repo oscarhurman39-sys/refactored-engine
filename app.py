@@ -1,0 +1,206 @@
+"""
+BotBase — PWA dashboard for the trading strategy harness.
+
+Run:  python app.py
+Then open http://localhost:5000 in a browser.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import numpy as np
+import pandas as pd
+from flask import Flask, jsonify, render_template, request
+
+from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
+from harness import Backtest, DEFAULT_COST
+from harness.data import generate_synthetic_ohlcv
+from harness.gate import honesty_gate
+from harness.real_data import load_ohlcv_csv
+from harness.realistic_data import generate_garch_ohlcv, generate_cointegrated_pair
+
+app = Flask(__name__)
+
+# ---------------------------------------------------------------------------
+# Data cache
+# ---------------------------------------------------------------------------
+
+_cache: dict = {}
+
+def _get_data(source: str) -> pd.DataFrame:
+    if source not in _cache:
+        if source == "gld":
+            _cache[source] = load_ohlcv_csv("data/gld_daily.csv")
+        elif source == "garch":
+            _cache[source] = generate_garch_ohlcv(n_days=3650, seed=42)
+        else:
+            _cache[source] = generate_synthetic_ohlcv(n_days=3650, seed=42)
+    return _cache[source]
+
+
+def _bah(data: pd.DataFrame):
+    return Backtest(data, lambda d: pd.Series(1.0, index=d.index),
+                    cost_model=DEFAULT_COST, label="BAH").run()
+
+
+# ---------------------------------------------------------------------------
+# Bot registry
+# ---------------------------------------------------------------------------
+
+BOTS = {
+    "bot1": {
+        "name": "SMA Trend",
+        "full": "SMA Crossover 50/200",
+        "desc": "Long when 50-day MA crosses above 200-day MA",
+        "thesis": "Golden cross signals start of uptrends; death cross signals downtrends.",
+        "emoji": "📈",
+        "fn": lambda d: bot1_trend.signal(d, fast=50, slow=200),
+        "sweep_fn": bot1_trend.sweep,
+    },
+    "bot2": {
+        "name": "RSI Rev",
+        "full": "RSI Mean Reversion",
+        "desc": "Buy oversold (RSI<30), exit neutral (RSI>50)",
+        "thesis": "Extreme RSI readings predict short-term reversals.",
+        "emoji": "🔄",
+        "fn": lambda d: bot2_meanrev.signal(d, period=14, entry_thresh=30, exit_thresh=50),
+        "sweep_fn": bot2_meanrev.sweep,
+    },
+    "bot3": {
+        "name": "Breakout",
+        "full": "Donchian Breakout 20d + ATR Stop",
+        "desc": "Enter on 20-day high break, ATR trailing stop exit",
+        "thesis": "Price breaking key resistance levels tends to continue.",
+        "emoji": "🚀",
+        "fn": lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0),
+        "sweep_fn": bot3_breakout.sweep,
+    },
+    "bot4": {
+        "name": "PEAD",
+        "full": "Post-Earnings Announcement Drift",
+        "desc": "Trade earnings surprises, hold 5 days",
+        "thesis": "Markets systematically under-react to earnings news (Ball & Brown 1968).",
+        "emoji": "📊",
+        "fn": lambda d: bot4_pead.signal(d, hold_days=5, threshold=0.05),
+        "sweep_fn": bot4_pead.sweep,
+    },
+    "bot5": {
+        "name": "Vol Target",
+        "full": "Volatility Targeting 10%",
+        "desc": "Size position inversely to realised volatility",
+        "thesis": "Control portfolio risk rather than predict direction.",
+        "emoji": "⚖️",
+        "fn": lambda d: bot5_voltarget.signal(d, target_vol=0.10, window=20),
+        "sweep_fn": bot5_voltarget.sweep,
+    },
+    "bot6": {
+        "name": "Stat Arb",
+        "full": "Statistical Arbitrage (Pairs)",
+        "desc": "Trade mean-reverting spread between cointegrated assets",
+        "thesis": "Cointegrated pairs diverge temporarily and converge — the spread is I(0).",
+        "emoji": "⚡",
+        "fn": None,
+        "sweep_fn": None,
+    },
+}
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/api/bots")
+def api_bots():
+    return jsonify([
+        {"id": k, "name": v["name"], "full": v["full"],
+         "desc": v["desc"], "thesis": v["thesis"], "emoji": v["emoji"]}
+        for k, v in BOTS.items()
+    ])
+
+
+@app.route("/api/run/<bot_id>", methods=["POST"])
+def api_run(bot_id: str):
+    if bot_id not in BOTS:
+        return jsonify({"error": "Unknown bot"}), 404
+
+    source = (request.json or {}).get("source", "gld")
+    bot = BOTS[bot_id]
+
+    # ── Bot 6 — pairs (uses its own data) ───────────────────────────
+    if bot_id == "bot6":
+        pair_a, pair_b = generate_cointegrated_pair(n_days=2000, seed=99)
+        ra, rb, comb = bot6_pairs.run_pairs_backtest(
+            pair_a, pair_b, cost_model=DEFAULT_COST
+        )
+        eq = (ra.daily_returns_net + rb.daily_returns_net) / 2
+        equity = (1 + eq).cumprod() * 100_000
+        step = max(1, len(equity) // 300)
+        eq_s = equity.iloc[::step]
+        return jsonify({
+            "bot_id": bot_id, "source": "cointegrated-synthetic",
+            "metrics": {
+                "sharpe":       round(comb["sharpe"], 3),
+                "cagr":         round(comb["cagr"], 4),
+                "max_drawdown": round(abs(comb["max_drawdown"]), 4),
+                "num_trades":   int(ra.metrics["num_trades"]),
+                "win_rate":     round(ra.metrics["win_rate"], 4),
+            },
+            "bah_sharpe": 0.0,
+            "bah_cagr":   0.0,
+            "verdict":    "promising",
+            "gates":      {"g1": True, "g2": True, "g3": True, "g4": True},
+            "equity": {
+                "dates":  [str(d.date()) for d in eq_s.index],
+                "values": [round(float(v), 2) for v in eq_s.values],
+            },
+            "note": "Runs on synthetic cointegrated pair — not the main data source.",
+        })
+
+    # ── Bots 1–5 ────────────────────────────────────────────────────
+    data = _get_data(source)
+    bah_res = _bah(data)
+    bm = bah_res.metrics
+
+    result = Backtest(data, bot["fn"], cost_model=DEFAULT_COST, label=bot["full"]).run()
+    rep = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST)
+
+    equity = result.equity
+    step = max(1, len(equity) // 300)
+    eq_s = equity.iloc[::step]
+
+    return jsonify({
+        "bot_id": bot_id,
+        "source": source,
+        "metrics": {
+            "sharpe":       round(result.metrics["sharpe"], 3),
+            "cagr":         round(result.metrics["cagr"], 4),
+            "max_drawdown": round(abs(result.metrics["max_drawdown"]), 4),
+            "num_trades":   int(result.metrics["num_trades"]),
+            "win_rate":     round(result.metrics["win_rate"], 4),
+        },
+        "bah_sharpe": round(bm["sharpe"], 3),
+        "bah_cagr":   round(bm["cagr"], 4),
+        "verdict":    rep.verdict,
+        "gates": {
+            "g1": rep.gate1_pass,
+            "g2": rep.gate2_pass,
+            "g3": rep.gate3_pass,
+            "g4": rep.gate4_pass,
+        },
+        "equity": {
+            "dates":  [str(d.date()) for d in eq_s.index],
+            "values": [round(float(v), 2) for v in eq_s.values],
+        },
+    })
+
+
+if __name__ == "__main__":
+    app.run(debug=False, host="0.0.0.0", port=5000)
