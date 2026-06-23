@@ -818,7 +818,7 @@ function makeGradientTexture() {
 scene.background = makeGradientTexture();
 scene.fog = new THREE.Fog(0xf0e4c8, 26, 60);
 
-const FRUSTUM = 16.5;
+let FRUSTUM = 16.5;
 let aspect = innerWidth / innerHeight;
 const camera = new THREE.OrthographicCamera(
   -FRUSTUM*aspect/2,  FRUSTUM*aspect/2,
@@ -2243,13 +2243,37 @@ window.addEventListener('keydown', e=>{
 });
 
 /* ═══════════════════════════════
+   CAMERA  (responsive portrait/landscape)
+═══════════════════════════════ */
+function applyCameraOrientation() {
+  const portrait = innerWidth < innerHeight;
+  if (portrait) {
+    // Portrait: more overhead angle so the bot stations (x ≈ -6.8 to 6.8) fit
+    // in the narrow screen width without panning. FRUSTUM=24 at aspect≈0.46
+    // gives ±5.5 world units horizontally — just covers all 6 station tiles.
+    camera.position.set(6, 18, 16);
+    camera.lookAt(0, 0, -2);
+    FRUSTUM = 24;
+  } else {
+    // Landscape: classic isometric view
+    camera.position.set(14, 12.5, 15);
+    camera.lookAt(0, 1, -0.5);
+    FRUSTUM = 16.5;
+  }
+  aspect = innerWidth / innerHeight;
+  camera.left   = -FRUSTUM * aspect / 2;
+  camera.right  =  FRUSTUM * aspect / 2;
+  camera.top    =  FRUSTUM / 2;
+  camera.bottom = -FRUSTUM / 2;
+  camera.updateProjectionMatrix();
+}
+applyCameraOrientation();
+
+/* ═══════════════════════════════
    RESIZE
 ═══════════════════════════════ */
 window.addEventListener('resize', ()=>{
-  aspect = innerWidth/innerHeight;
-  camera.left=-FRUSTUM*aspect/2; camera.right=FRUSTUM*aspect/2;
-  camera.top=FRUSTUM/2; camera.bottom=-FRUSTUM/2;
-  camera.updateProjectionMatrix();
+  applyCameraOrientation();
   renderer.setSize(innerWidth,innerHeight);
   lr.setSize(innerWidth,innerHeight);
 });
