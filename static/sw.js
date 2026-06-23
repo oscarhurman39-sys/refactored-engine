@@ -1,8 +1,10 @@
-const CACHE = 'botbase-v2';
+const CACHE = 'botbase-v3';
 const SHELL = [
   '/',
   '/static/manifest.json',
-  'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
+  '/static/vendor/three.module.min.js',
+  '/static/vendor/jsm/renderers/CSS2DRenderer.js',
+  '/static/vendor/chart.umd.js',
 ];
 
 self.addEventListener('install', e => {

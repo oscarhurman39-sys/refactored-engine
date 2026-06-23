@@ -236,6 +236,8 @@ def api_run(bot_id: str):
         return jsonify({"error": "Unknown bot"}), 404
 
     source = (request.json or {}).get("source", "gld")
+    if source not in {"gld", "gld_live", "garch", "synthetic"}:
+        return jsonify({"error": f"Unknown source '{source}'"}), 400
     bot = BOTS[bot_id]
 
     # ── Bot 6 — pairs (uses its own data) ───────────────────────────
@@ -269,7 +271,13 @@ def api_run(bot_id: str):
         })
 
     # ── Bots 1–5 ────────────────────────────────────────────────────
-    data = _get_data(source)
+    try:
+        data = _get_data(source)
+    except Exception as exc:
+        msg = ("Live gold data unavailable (Yahoo Finance unreachable). "
+               "Try 'GLD Daily (CSV)' instead.") if source == "gld_live" else str(exc)
+        return jsonify({"error": msg}), 502
+
     bah_res = _bah(data)
     bm = bah_res.metrics
 

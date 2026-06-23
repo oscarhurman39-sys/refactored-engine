@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#04080f">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script defer src="/static/vendor/chart.umd.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -241,6 +241,18 @@
     .toast.out    { opacity:0; }
     @keyframes toastIn { from{opacity:0;transform:translateX(16px)} to{opacity:1;transform:none} }
 
+    /* ── Money rain (fun) ────────── */
+    #rain { position:fixed; inset:0; pointer-events:none; z-index:550; overflow:hidden; }
+    .bill {
+      position:absolute; top:-40px; will-change:transform,opacity;
+      animation:fall linear forwards; user-select:none;
+    }
+    @keyframes fall {
+      0%   { transform:translateY(-40px) rotate(0deg);   opacity:0; }
+      10%  { opacity:1; }
+      100% { transform:translateY(105vh) rotate(420deg); opacity:.9; }
+    }
+
     /* ── Log strip ───────────────── */
     #logbar {
       position:fixed; bottom:0; left:0; right:0; height:var(--log-h);
@@ -389,6 +401,9 @@
 
 <!-- Toast container -->
 <div id="toasts"></div>
+
+<!-- Money rain layer (fun) -->
+<div id="rain"></div>
 
 <!-- Mobile bottom bar -->
 <div id="mob-bar">
@@ -862,6 +877,8 @@ function animate() {
 
   renderer.render(scene, camera);
   lr.render(scene, camera);
+
+  if (!_firstFrameDone) hideLoading();   // scene is live — drop the loader
 }
 
 /* ═══════════════════════════════
@@ -1117,19 +1134,26 @@ async function runBot(id) {
   store.setBot(id, { state:'running', result:null, log:[] });
   syncStation(id); refreshDetail(); updateSidebar(); updateBadge(id);
   setLog(`${BOTS[id].name} · RUNNING`);
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), 45000);   // 45s safety timeout
   try {
     const res = await fetch(`/api/run/${id}`, {
       method:'POST', headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({ source: store.get().source }),
+      signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await res.json().catch(()=>({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     store.setBot(id, { state:'done', result:data });
     const cagr = data.metrics.cagr;
     toast(`${BOTS[id].name}: ${(cagr>=0?'+':'')+(cagr*100).toFixed(1)}% CAGR · ${data.verdict}`, cagr>=0?'t-ok':'t-warn');
+    if (cagr > 0) moneyRain();   // 🎉 it printed!
   } catch (err) {
-    store.setBot(id, { state:'error', log:[`Error: ${err.message}`] });
-    toast(`${BOTS[id].name} failed: ${err.message}`, 't-err');
+    const msg = err.name==='AbortError' ? 'timed out (45s)' : err.message;
+    store.setBot(id, { state:'error', log:[`Error: ${msg}`] });
+    toast(`${BOTS[id].name} failed: ${msg}`, 't-err');
+  } finally {
+    clearTimeout(timer);
   }
   syncStation(id); refreshDetail(); updateSidebar(); updateBadge(id);
   setLog(`${BOTS[id].name} · ${ST.label[store.getBot(id).state]}`);
@@ -1157,6 +1181,27 @@ async function runAll() {
 function setLog(txt) { document.getElementById('lb-txt').textContent = txt; }
 function updateBadge(id) { const el=document.getElementById(`bdg-${id}`); if (el) el.className=`bdg ${store.getBot(id).state}`; }
 
+/* 💸 money rain — fires when a bot prints a positive return */
+let lastRain = 0;
+function moneyRain() {
+  const now = Date.now();
+  if (now - lastRain < 600) return;   // throttle when many bots finish together
+  lastRain = now;
+  const cont = document.getElementById('rain');
+  const bills = ['💵','💸','🤑','💰'];
+  for (let i=0; i<14; i++) {
+    const b = document.createElement('div');
+    b.className = 'bill';
+    b.textContent = bills[Math.floor(Math.random()*bills.length)];
+    b.style.left = Math.random()*100 + 'vw';
+    b.style.fontSize = (16 + Math.random()*22) + 'px';
+    b.style.animationDuration = (2.2 + Math.random()*1.6) + 's';
+    b.style.animationDelay = (Math.random()*0.4) + 's';
+    cont.appendChild(b);
+    setTimeout(()=>b.remove(), 4200);
+  }
+}
+
 /* ═══════════════════════════════
    EVENT BINDINGS
 ═══════════════════════════════ */
@@ -1178,6 +1223,14 @@ document.getElementById('src').addEventListener('change', e=>{
 document.getElementById('badges').addEventListener('click', e=>{
   const b=e.target.closest('.bdg'); if (!b||!b.dataset.id) return;
   zoomTo(b.dataset.id); openDetail(b.dataset.id);
+});
+
+/* keyboard shortcuts — Space: print all · R: run open bot · Esc: back */
+window.addEventListener('keydown', e=>{
+  if (e.target.tagName==='SELECT' || e.target.tagName==='INPUT') return;
+  if (e.code==='Space')      { e.preventDefault(); runAll(); }
+  else if (e.key==='r'||e.key==='R') { if (openBot) runBot(openBot); }
+  else if (e.key==='Escape') { zoomOut(); closeDetail(); }
 });
 
 /* ═══════════════════════════════
@@ -1210,8 +1263,16 @@ function init() {
   // initial market fetch + refresh every 5 minutes
   fetchMarket();
   setInterval(fetchMarket, 5 * 60 * 1000);
+}
 
-  setTimeout(()=>{ const lo=document.getElementById('loading'); lo.classList.add('out'); setTimeout(()=>lo.remove(),600); }, 1700);
+/* Hide the loading screen once the first frame has actually rendered
+   (more reliable than a fixed timer on slow devices/networks). */
+let _firstFrameDone = false;
+function hideLoading() {
+  if (_firstFrameDone) return;
+  _firstFrameDone = true;
+  const lo = document.getElementById('loading');
+  if (lo) { lo.classList.add('out'); setTimeout(()=>lo.remove(), 600); }
 }
 
 init();
