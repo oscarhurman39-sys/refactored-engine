@@ -17,4 +17,11 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           git remote add hf https://Oscccccc:${HF_TOKEN}@huggingface.co/spaces/Oscccccc/Botbase
-          git push hf HEAD:main --force
+          # Create a clean orphan commit so HF never sees binary files from old history
+          git checkout --orphan hf-deploy
+          rm -f harness_validation.png
+          git add -A
+          git config user.email "deploy@botbase"
+          git config user.name "BotBase Deploy"
+          git commit -m "BotBase deploy"
+          git push hf hf-deploy:main --force
