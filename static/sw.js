@@ -1,9 +1,8 @@
-const CACHE = 'botbase-v4';
+const CACHE = 'botbase-v5';
 const SHELL = [
   '/',
   '/static/manifest.json',
   '/static/vendor/three.umd.min.js',
-  '/static/vendor/CSS2DRenderer.global.js',
   '/static/vendor/chart.umd.js',
 ];
 

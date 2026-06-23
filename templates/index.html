@@ -426,22 +426,142 @@
     if (lo && !lo.classList.contains('out')) {
       lo.innerHTML =
         '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
-        '<div class="ld-sub" style="color:#ff8888;max-width:300px;text-align:center;line-height:1.6">' +
-        (msg || 'Something failed to load.') + '<br>Try a hard-refresh (pull-to-refresh on mobile).</div>';
+        '<div class="ld-sub" style="color:#ff8888;max-width:320px;text-align:center;line-height:1.6;word-break:break-word">' +
+        (msg || 'Something failed to load.') + '</div>';
     }
   }
-  setTimeout(function() { showLoadError('Scene did not start.'); }, 8000);
+  // Surface the ACTUAL runtime error instead of a generic message.
+  window.addEventListener('error', function(ev) {
+    var m = ev.error ? (ev.error.message || String(ev.error)) : ev.message;
+    showLoadError('JS error: ' + m);
+  });
+  window.addEventListener('unhandledrejection', function(ev) {
+    showLoadError('Promise error: ' + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason));
+  });
+  setTimeout(function() { showLoadError('Scene did not start (timeout). No JS error was thrown.'); }, 8000);
 </script>
 
-<!-- Classic UMD builds loaded as plain scripts — no ES modules / importmap.
+<!-- Classic UMD build loaded as a plain script — no ES modules / importmap.
      This is far more robust on mobile browsers + with the service worker. -->
 <script src="/static/vendor/three.umd.min.js"></script>
-<script src="/static/vendor/CSS2DRenderer.global.js"></script>
+
+<!-- CSS2DRenderer inlined (attaches to global THREE) so there is one fewer
+     network request that can fail. Adapted from three.js examples r160. -->
+<script>
+(function () {
+  if (typeof THREE === 'undefined') return;
+  const { Matrix4, Object3D, Vector2, Vector3 } = THREE;
+  class CSS2DObject extends Object3D {
+    constructor(element = document.createElement('div')) {
+      super();
+      this.isCSS2DObject = true;
+      this.element = element;
+      this.element.style.position = 'absolute';
+      this.element.style.userSelect = 'none';
+      this.element.setAttribute('draggable', false);
+      this.center = new Vector2(0.5, 0.5);
+      this.addEventListener('removed', function () {
+        this.traverse(function (object) {
+          if (object.element instanceof Element && object.element.parentNode !== null) {
+            object.element.parentNode.removeChild(object.element);
+          }
+        });
+      });
+    }
+    copy(source, recursive) {
+      super.copy(source, recursive);
+      this.element = source.element.cloneNode(true);
+      this.center = source.center;
+      return this;
+    }
+  }
+  const _vector = new Vector3();
+  const _viewMatrix = new Matrix4();
+  const _viewProjectionMatrix = new Matrix4();
+  const _a = new Vector3();
+  const _b = new Vector3();
+  class CSS2DRenderer {
+    constructor(parameters = {}) {
+      const _this = this;
+      let _width, _height, _widthHalf, _heightHalf;
+      const cache = { objects: new WeakMap() };
+      const domElement = parameters.element !== undefined ? parameters.element : document.createElement('div');
+      domElement.style.overflow = 'hidden';
+      this.domElement = domElement;
+      this.getSize = function () { return { width: _width, height: _height }; };
+      this.render = function (scene, camera) {
+        if (scene.matrixWorldAutoUpdate === true) scene.updateMatrixWorld();
+        if (camera.parent === null && camera.matrixWorldAutoUpdate === true) camera.updateMatrixWorld();
+        _viewMatrix.copy(camera.matrixWorldInverse);
+        _viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, _viewMatrix);
+        renderObject(scene, scene, camera);
+        zOrder(scene);
+      };
+      this.setSize = function (width, height) {
+        _width = width; _height = height;
+        _widthHalf = _width / 2; _heightHalf = _height / 2;
+        domElement.style.width = width + 'px';
+        domElement.style.height = height + 'px';
+      };
+      function hideObject(object) {
+        if (object.isCSS2DObject) object.element.style.display = 'none';
+        for (let i = 0, l = object.children.length; i < l; i++) hideObject(object.children[i]);
+      }
+      function renderObject(object, scene, camera) {
+        if (object.visible === false) { hideObject(object); return; }
+        if (object.isCSS2DObject) {
+          _vector.setFromMatrixPosition(object.matrixWorld);
+          _vector.applyMatrix4(_viewProjectionMatrix);
+          const visible = (_vector.z >= -1 && _vector.z <= 1) && (object.layers.test(camera.layers) === true);
+          const element = object.element;
+          element.style.display = visible === true ? '' : 'none';
+          if (visible === true) {
+            object.onBeforeRender(_this, scene, camera);
+            element.style.transform =
+              'translate(' + (-100 * object.center.x) + '%,' + (-100 * object.center.y) + '%)' +
+              'translate(' + (_vector.x * _widthHalf + _widthHalf) + 'px,' + (-_vector.y * _heightHalf + _heightHalf) + 'px)';
+            if (element.parentNode !== domElement) domElement.appendChild(element);
+            object.onAfterRender(_this, scene, camera);
+          }
+          cache.objects.set(object, { distanceToCameraSquared: getDistanceToSquared(camera, object) });
+        }
+        for (let i = 0, l = object.children.length; i < l; i++) renderObject(object.children[i], scene, camera);
+      }
+      function getDistanceToSquared(object1, object2) {
+        _a.setFromMatrixPosition(object1.matrixWorld);
+        _b.setFromMatrixPosition(object2.matrixWorld);
+        return _a.distanceToSquared(_b);
+      }
+      function filterAndFlatten(scene) {
+        const result = [];
+        scene.traverseVisible(function (object) { if (object.isCSS2DObject) result.push(object); });
+        return result;
+      }
+      function zOrder(scene) {
+        const sorted = filterAndFlatten(scene).sort(function (a, b) {
+          if (a.renderOrder !== b.renderOrder) return b.renderOrder - a.renderOrder;
+          const distanceA = cache.objects.get(a).distanceToCameraSquared;
+          const distanceB = cache.objects.get(b).distanceToCameraSquared;
+          return distanceA - distanceB;
+        });
+        const zMax = sorted.length;
+        for (let i = 0, l = sorted.length; i < l; i++) sorted[i].element.style.zIndex = zMax - i;
+      }
+    }
+  }
+  THREE.CSS2DObject = CSS2DObject;
+  THREE.CSS2DRenderer = CSS2DRenderer;
+})();
+</script>
 
 <script>
 if (typeof THREE === 'undefined') {
-  showLoadError('3D engine (Three.js) failed to load.');
+  showLoadError('3D engine (Three.js) failed to load. Check connection + hard-refresh.');
   throw new Error('THREE global not available');
+}
+if (typeof THREE.CSS2DRenderer === 'undefined') {
+  showLoadError('Label renderer failed to initialise.');
+  throw new Error('CSS2DRenderer not available');
 }
 const CSS2DRenderer = THREE.CSS2DRenderer;
 const CSS2DObject   = THREE.CSS2DObject;
