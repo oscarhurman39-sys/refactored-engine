@@ -421,24 +421,27 @@
 <script>
   // Safety net: if the scene never renders, replace the spinner with a
   // useful message after 8 seconds.
-  function showLoadError(msg) {
+  var _realErrShown = false;   // once a real error is shown, don't clobber it
+  function showLoadError(msg, isReal) {
     var lo = document.getElementById('loading');
-    if (lo && !lo.classList.contains('out')) {
-      lo.innerHTML =
-        '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
-        '<div class="ld-sub" style="color:#ff8888;max-width:320px;text-align:center;line-height:1.6;word-break:break-word">' +
-        (msg || 'Something failed to load.') + '</div>';
-    }
+    if (!lo || lo.classList.contains('out')) return;
+    if (_realErrShown && !isReal) return;   // keep the real error visible
+    if (isReal) _realErrShown = true;
+    lo.innerHTML =
+      '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
+      '<div class="ld-sub" style="color:#ff8888;max-width:330px;text-align:center;line-height:1.6;word-break:break-word">' +
+      (msg || 'Something failed to load.') + '</div>';
   }
   // Surface the ACTUAL runtime error instead of a generic message.
   window.addEventListener('error', function(ev) {
     var m = ev.error ? (ev.error.message || String(ev.error)) : ev.message;
-    showLoadError('JS error: ' + m);
+    var src = ev.filename ? (' @ ' + ev.filename.split('/').pop() + ':' + ev.lineno) : '';
+    showLoadError('JS error: ' + m + src, true);
   });
   window.addEventListener('unhandledrejection', function(ev) {
-    showLoadError('Promise error: ' + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason));
+    showLoadError('Promise error: ' + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason), true);
   });
-  setTimeout(function() { showLoadError('Scene did not start (timeout). No JS error was thrown.'); }, 8000);
+  setTimeout(function() { showLoadError('Scene did not start (timeout). No JS error was thrown — likely WebGL is unavailable or rendering stalled.'); }, 8000);
 </script>
 
 <!-- Classic UMD build loaded as a plain script — no ES modules / importmap.
@@ -624,7 +627,13 @@ const camera = new THREE.OrthographicCamera(
 camera.position.set(14, 12, 14);
 camera.lookAt(0, 0, 0);
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+} catch (e) {
+  showLoadError('WebGL unavailable on this browser: ' + (e && e.message ? e.message : e), true);
+  throw e;
+}
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
@@ -1398,7 +1407,12 @@ function hideLoading() {
   if (lo) { lo.classList.add('out'); setTimeout(()=>lo.remove(), 600); }
 }
 
-init();
+try {
+  init();
+} catch (err) {
+  showLoadError('init() failed: ' + (err && err.message ? err.message : err), true);
+  throw err;
+}
 
 /* Register the service worker (enables "add to home screen" + offline).
    Network-first for HTML means the UI is never served stale. */
