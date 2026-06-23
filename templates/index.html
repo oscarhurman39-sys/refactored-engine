@@ -807,16 +807,16 @@ function makeGradientTexture() {
   c.width = 16; c.height = 256;
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0.0,  '#c6d4e8');
-  g.addColorStop(0.55, '#dce7f2');
-  g.addColorStop(1.0,  '#eef2f8');
+  g.addColorStop(0.0,  '#e8d8b8');
+  g.addColorStop(0.45, '#f0e4c8');
+  g.addColorStop(1.0,  '#f8f0e0');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 scene.background = makeGradientTexture();
-scene.fog = new THREE.Fog(0xdce7f2, 24, 58);
+scene.fog = new THREE.Fog(0xf0e4c8, 26, 60);
 
 const FRUSTUM = 16.5;
 let aspect = innerWidth / innerHeight;
@@ -845,18 +845,18 @@ lr.setSize(innerWidth, innerHeight);
 lr.domElement.id = 'lr';
 document.body.appendChild(lr.domElement);
 
-/* ── Lighting — bright modern office ── */
-scene.add(new THREE.AmbientLight(0xffffff, 2.4));
-const sun = new THREE.DirectionalLight(0xfff6e8, 3.0);
-sun.position.set(12, 22, 14); sun.castShadow = true;
+/* ── Lighting — warm kitchen incandescent ── */
+scene.add(new THREE.AmbientLight(0xffd090, 1.8));
+const sun = new THREE.DirectionalLight(0xffe8b0, 2.6);
+sun.position.set(10, 22, 14); sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left:-20, right:20, top:20, bottom:-20, near:.5, far:80 });
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0003;
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0xe8f0ff, 1.4);
-fill.position.set(-10, 14, -6);
+const fill = new THREE.DirectionalLight(0xb8d8a0, 1.0);
+fill.position.set(-12, 10, -4);
 scene.add(fill);
-const bounce = new THREE.HemisphereLight(0xffffff, 0xc8d8e8, 1.0);
+const bounce = new THREE.HemisphereLight(0xffd880, 0x4a3010, 0.9);
 scene.add(bounce);
 
 /* ── Helper: box mesh ── */
@@ -867,191 +867,242 @@ function mkBox(w, h, d, color, emissive=0, ei=0) {
   );
 }
 
-/* Painterly floorboard texture — brushy blue planks drawn to a canvas. */
-function makeFloorTexture() {
+/* Dark charcoal slate tile floor with grout lines */
+function makeSlateTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#1f3f60'; ctx.fillRect(0, 0, 512, 512);
-  // wide painted planks with slight tonal variation + brush streaks
-  const planks = 8, ph = 512 / planks;
-  const tones = ['#24496e', '#28527a', '#21456a', '#2b5681', '#1e3f63'];
-  for (let i = 0; i < planks; i++) {
-    ctx.fillStyle = tones[i % tones.length];
-    ctx.fillRect(0, i * ph, 512, ph - 2);
-    // brush streaks
-    for (let s = 0; s < 40; s++) {
-      ctx.strokeStyle = 'rgba(255,255,255,' + (0.015 + Math.random() * 0.03) + ')';
-      ctx.lineWidth = 1 + Math.random() * 2;
-      const y = i * ph + Math.random() * ph;
-      ctx.beginPath();
-      ctx.moveTo(Math.random() * 512, y);
-      ctx.lineTo(Math.random() * 512, y + (Math.random() - 0.5) * 6);
-      ctx.stroke();
+  ctx.fillStyle = '#272a2e'; ctx.fillRect(0, 0, 512, 512);
+  const TILE = 64;
+  for (let tx = 0; tx < 8; tx++) {
+    for (let ty = 0; ty < 8; ty++) {
+      const v = 38 + Math.floor(Math.random() * 14);
+      ctx.fillStyle = `rgb(${v},${v},${v+4})`;
+      ctx.fillRect(tx*TILE+3, ty*TILE+3, TILE-6, TILE-6);
+      for (let i = 0; i < 6; i++) {
+        ctx.strokeStyle = `rgba(255,255,255,${0.008+Math.random()*0.016})`;
+        ctx.lineWidth = 0.8;
+        const sx = tx*TILE+3 + Math.random()*(TILE-6);
+        const sy = ty*TILE+3 + Math.random()*(TILE-6);
+        ctx.beginPath(); ctx.moveTo(sx, sy);
+        ctx.lineTo(sx+(Math.random()-0.5)*22, sy+(Math.random()-0.5)*8);
+        ctx.stroke();
+      }
     }
-    // plank seam shadow
-    ctx.fillStyle = 'rgba(8,18,32,0.5)';
-    ctx.fillRect(0, (i + 1) * ph - 2, 512, 2);
+  }
+  ctx.strokeStyle = '#16181b'; ctx.lineWidth = 5;
+  for (let i = 0; i <= 8; i++) {
+    ctx.beginPath(); ctx.moveTo(i*TILE, 0); ctx.lineTo(i*TILE, 512); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i*TILE); ctx.lineTo(512, i*TILE); ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
+  tex.repeat.set(5, 5);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* Warm oak wood grain for counter and island surfaces */
+function makeOakTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b07038'; ctx.fillRect(0, 0, 512, 128);
+  for (let i = 0; i < 100; i++) {
+    const y = (i / 100) * 128;
+    const dark = Math.random() > 0.5;
+    ctx.strokeStyle = dark ? `rgba(70,38,10,0.18)` : `rgba(200,140,60,0.14)`;
+    ctx.lineWidth = 0.8 + Math.random() * 2.2;
+    ctx.beginPath();
+    let x = 0; ctx.moveTo(0, y + (Math.random()-0.5)*5);
+    while (x < 512) { x += 15 + Math.random()*25; ctx.lineTo(x, y+(Math.random()-0.5)*7); }
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /* ═══════════════════════════════
-   ROOM  (bright modern office)
+   ROOM  (cartoonised kitchen)
 ═══════════════════════════════ */
-function buildFridge() {
-  const fridgeMat = new THREE.MeshLambertMaterial({ color: 0xe2e6ee });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.75), fridgeMat);
-  body.position.set(-13.5, 0.9, 6.2); body.castShadow = true; scene.add(body);
-  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.91, 0.03, 0.76),
-    new THREE.MeshLambertMaterial({ color: 0xb8bcc8 }));
-  seam.position.set(-13.5, 1.18, 6.2); scene.add(seam);
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.48, 6),
-    new THREE.MeshLambertMaterial({ color: 0x888ea0 }));
-  handle.position.set(-13.08, 0.95, 5.88); handle.rotation.z = Math.PI / 2; scene.add(handle);
+function buildKitchenFridge() {
+  const fridgeMat = new THREE.MeshLambertMaterial({ color: 0xe6e8ea });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.05, 0.72), fridgeMat);
+  body.position.set(-15.5, 1.025, 3.0); body.castShadow = true; scene.add(body);
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.91, 0.03, 0.73),
+    new THREE.MeshLambertMaterial({ color: 0xb4b8c0 }));
+  seam.position.set(-15.5, 1.35, 3.0); scene.add(seam);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.46, 6),
+    new THREE.MeshLambertMaterial({ color: 0x80858f }));
+  handle.position.set(-15.06, 1.2, 2.68); handle.rotation.z = Math.PI/2; scene.add(handle);
   const labDiv = document.createElement('div'); labDiv.className = 'slbl';
-  labDiv.innerHTML = `<div class="slbl-name" style="color:#6aaddd">FRIDGE</div><div class="slbl-st" style="color:#6a8aaa">snacks · break</div>`;
-  const labObj = new CSS2DObject(labDiv); labObj.position.set(-13.5, 2.1, 6.2); scene.add(labObj);
+  labDiv.innerHTML = `<div class="slbl-name" style="color:#88ccaa">FRIDGE</div><div class="slbl-st" style="color:#7a9a8a">snacks · data-break</div>`;
+  const labObj = new CSS2DObject(labDiv); labObj.position.set(-15.5, 2.4, 3.0); scene.add(labObj);
 }
 
-function buildCouch() {
-  const couchMat = new THREE.MeshLambertMaterial({ color: 0x5b8fc4 });
-  const darkMat  = new THREE.MeshLambertMaterial({ color: 0x4270a0 });
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.44, 1.2), couchMat);
-  seat.position.set(-11, 0.22, 7.6); seat.castShadow = seat.receiveShadow = true; scene.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.78, 0.36), couchMat);
-  back.position.set(-11, 0.83, 8.18); scene.add(back);
-  [-1.575, 1.575].forEach(ox => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.62, 1.2), couchMat);
-    arm.position.set(-11 + ox, 0.53, 7.6); scene.add(arm);
-  });
-  [-11.95, -11, -10.05].forEach(x => {
-    const cush = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 1.0), darkMat);
-    cush.position.set(x, 0.48, 7.55); scene.add(cush);
-  });
-  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.07, 0.85),
-    new THREE.MeshLambertMaterial({ color: 0xd4c4a8 }));
-  tableTop.position.set(-11, 0.42, 6.6); scene.add(tableTop);
-  [[-1, 0], [1, 0]].forEach(([ox]) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.38, 0.07),
-      new THREE.MeshLambertMaterial({ color: 0xa89878 }));
-    leg.position.set(-11 + ox * 1.0, 0.19, 6.6); scene.add(leg);
+function buildBreakfastBar() {
+  const oakMat  = new THREE.MeshLambertMaterial({ color: 0xb07840 });
+  const darkOak = new THREE.MeshLambertMaterial({ color: 0x8a5c28 });
+  const top = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.1, 0.75), oakMat);
+  top.position.set(13.5, 1.05, 4.5); top.castShadow = true; scene.add(top);
+  const barBody = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.0, 0.58), darkOak);
+  barBody.position.set(13.5, 0.5, 4.6); scene.add(barBody);
+  [-1.3, 0, 1.3].forEach(ox => {
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.07, 10), oakMat);
+    seat.position.set(13.5+ox, 0.82, 3.55); scene.add(seat);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.80, 8),
+      new THREE.MeshLambertMaterial({ color: 0x585858 }));
+    post.position.set(13.5+ox, 0.40, 3.55); scene.add(post);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 5, 12),
+      new THREE.MeshLambertMaterial({ color: 0x585858 }));
+    ring.position.set(13.5+ox, 0.40, 3.55); ring.rotation.x = Math.PI/2; scene.add(ring);
   });
   const labDiv = document.createElement('div'); labDiv.className = 'slbl';
-  labDiv.innerHTML = `<div class="slbl-name" style="color:#6aaddd">LOUNGE</div><div class="slbl-st" style="color:#6a8aaa">idle · break time</div>`;
-  const labObj = new CSS2DObject(labDiv); labObj.position.set(-11, 1.55, 7.6); scene.add(labObj);
+  labDiv.innerHTML = `<div class="slbl-name" style="color:#d4a870">BREAKFAST BAR</div><div class="slbl-st" style="color:#b08860">idle · casual review</div>`;
+  const labObj = new CSS2DObject(labDiv); labObj.position.set(13.5, 1.7, 4.5); scene.add(labObj);
 }
 
 function buildRoom() {
-  // Light grey laminate floor
-  const floorMat = new THREE.MeshLambertMaterial({ color: 0xd0d6e0 });
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(38, 0.2, 32), floorMat);
+  const slateMap  = makeSlateTexture();
+  const oakTopMat = new THREE.MeshLambertMaterial({ map: makeOakTexture() });
+  const cabMat    = new THREE.MeshLambertMaterial({ color: 0xf8f6f0 });
+
+  // ── Floor — dark slate tiles ──
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.2, 34),
+    new THREE.MeshLambertMaterial({ map: slateMap }));
   floor.position.set(0, -0.1, 0); floor.receiveShadow = true; scene.add(floor);
 
-  // Slightly lighter work-area tile
-  const tile = new THREE.Mesh(new THREE.BoxGeometry(16, 0.05, 13),
-    new THREE.MeshLambertMaterial({ color: 0xe0e5ee }));
-  tile.position.set(0, 0.025, -0.3); tile.receiveShadow = true; scene.add(tile);
+  // ── Walls — warm plaster ──
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf0ebe0 });
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 0.3), wallMat);
+  backWall.position.set(0, 7, -15); backWall.receiveShadow = true; scene.add(backWall);
+  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 14, 34), wallMat);
+  leftWall.position.set(-19, 7, 0); leftWall.receiveShadow = true; scene.add(leftWall);
+  const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 14, 34), wallMat);
+  rightWall.position.set(19, 7, 0); rightWall.receiveShadow = true; scene.add(rightWall);
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(40, 0.25, 34),
+    new THREE.MeshLambertMaterial({ color: 0xf7f4ee }));
+  ceiling.position.set(0, 10, 0); scene.add(ceiling);
 
-  // White walls
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf0f3f8 });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(38, 14, 0.3), wallMat);
-  back.position.set(0, 7, -15); back.receiveShadow = true; scene.add(back);
-  const leftW = new THREE.Mesh(new THREE.BoxGeometry(0.3, 14, 32), wallMat);
-  leftW.position.set(-19, 7, 0); leftW.receiveShadow = true; scene.add(leftW);
-
-  // Baseboard stripe
-  const base = new THREE.Mesh(new THREE.BoxGeometry(38, 0.18, 0.08),
-    new THREE.MeshLambertMaterial({ color: 0xc8cdd8 }));
-  base.position.set(0, 0.09, -14.86); scene.add(base);
-
-  // ── Whiteboard / Kanban board ──
-  const wbFrame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.14),
-    new THREE.MeshLambertMaterial({ color: 0xa8b0c0 }));
-  wbFrame.position.set(3.5, 6.5, -14.8); scene.add(wbFrame);
-  const wb = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.8),
-    new THREE.MeshLambertMaterial({ color: 0xfafbfd }));
-  wb.position.set(3.5, 6.5, -14.72); scene.add(wb);
-  // coloured kanban column headers
-  const kbCols = [0xee4455, 0xf5a623, 0x29cc6a, 0x2e78d8];
-  kbCols.forEach((col, i) => {
-    const hdr = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.24, 0.02),
-      new THREE.MeshBasicMaterial({ color: col }));
-    hdr.position.set(3.5 - 1.65 + i * 1.1, 7.7, -14.71); scene.add(hdr);
-    // a couple of card stubs per column
-    [6.8, 6.3, 5.8].forEach(y => {
-      const card = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.32, 0.01),
-        new THREE.MeshLambertMaterial({ color: 0xffffff }));
-      card.position.set(3.5 - 1.65 + i * 1.1, y, -14.71); scene.add(card);
-    });
-  });
-  const kbLabel = document.createElement('div'); kbLabel.className = 'slbl';
-  kbLabel.innerHTML = `<div class="slbl-name" style="color:#4a88d8">KANBAN WALL</div><div class="slbl-st" style="color:#5a7090">ideas & planning</div>`;
-  const kbObj = new CSS2DObject(kbLabel); kbObj.position.set(3.5, 8.5, -14.7); scene.add(kbObj);
-
-  // ── Big window pane (left wall) ──
-  const winPane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 5.5, 4.5),
-    new THREE.MeshBasicMaterial({ color: 0xd0e8ff, transparent: true, opacity: 0.35 }));
-  winPane.position.set(-18.86, 6.5, -6); scene.add(winPane);
-  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 5.8, 4.8),
-    new THREE.MeshLambertMaterial({ color: 0xdde3ee }));
-  winFrame.position.set(-18.94, 6.5, -6); scene.add(winFrame);
-
-  // ── Corner plant ──
-  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.42, 10),
-    new THREE.MeshLambertMaterial({ color: 0xc87840 }));
-  pot.position.set(-15, 0.21, -12); scene.add(pot);
-  const leaf1 = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8),
-    new THREE.MeshLambertMaterial({ color: 0x3aaa50 }));
-  leaf1.position.set(-15, 1.0, -12); leaf1.scale.y = 1.25; scene.add(leaf1);
-  const leaf2 = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 6),
-    new THREE.MeshLambertMaterial({ color: 0x2c8c40 }));
-  leaf2.position.set(-14.5, 1.3, -12.4); scene.add(leaf2);
-
-  // ── Overhead ceiling lights (long strips) ──
-  [[-2, 9.8, 0], [4, 9.8, 0]].forEach(([x, y, z]) => {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 13),
-      new THREE.MeshBasicMaterial({ color: 0xfff9f0 }));
-    strip.position.set(x, y, z); scene.add(strip);
-    const pt = new THREE.PointLight(0xfff8ee, 0.7, 22);
-    pt.position.set(x, y - 0.3, z); scene.add(pt);
-  });
-
-  buildFridge();
-  buildCouch();
-}
-
-/* The little painting on the wall — drawn to a canvas, blue-period palette. */
-function makeArtMaterial() {
-  const c = document.createElement('canvas');
-  c.width = 252; c.height = 156;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 156);
-  g.addColorStop(0, '#0c2747'); g.addColorStop(1, '#1d4b73');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 252, 156);
-  // a pale moon
-  ctx.fillStyle = 'rgba(220,228,240,0.9)';
-  ctx.beginPath(); ctx.arc(186, 44, 20, 0, Math.PI * 2); ctx.fill();
-  // a loose dark "church/house" silhouette
-  ctx.fillStyle = '#0a1c30';
-  ctx.fillRect(40, 92, 60, 50);
-  ctx.beginPath(); ctx.moveTo(40, 92); ctx.lineTo(70, 60); ctx.lineTo(100, 92); ctx.fill();
-  ctx.fillRect(112, 104, 34, 38);
-  // brushy ground
-  ctx.strokeStyle = 'rgba(120,150,185,0.5)'; ctx.lineWidth = 3;
-  for (let i = 0; i < 12; i++) {
-    ctx.beginPath();
-    const y = 142 + (Math.random() - 0.5) * 6;
-    ctx.moveTo(Math.random() * 252, y); ctx.lineTo(Math.random() * 252, y);
-    ctx.stroke();
+  // ── Back-wall shaker cabinets + oak counter (Row 0 bot workstations) ──
+  const cabBody = new THREE.Mesh(new THREE.BoxGeometry(18, 0.86, 0.65), cabMat);
+  cabBody.position.set(0, 0.43, -6.0); scene.add(cabBody);
+  for (let i = 0; i < 6; i++) {
+    const x = -7.5 + i * 3.0;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.04), cabMat);
+    door.position.set(x, 0.43, -5.695); scene.add(door);
+    const inset = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.02),
+      new THREE.MeshLambertMaterial({ color: 0xe8e6e0 }));
+    inset.position.set(x, 0.43, -5.685); scene.add(inset);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4),
+      new THREE.MeshLambertMaterial({ color: 0xb8a888 }));
+    knob.position.set(x+0.95, 0.43, -5.67); scene.add(knob);
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshLambertMaterial({ map: tex });
+  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.07, 0.8), oakTopMat);
+  counterTop.position.set(0, 0.895, -5.97); counterTop.castShadow = true; scene.add(counterTop);
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.06, 0.06),
+    new THREE.MeshLambertMaterial({ color: 0x9a6628 }));
+  lip.position.set(0, 0.865, -5.63); scene.add(lip);
+
+  // White tile backsplash
+  const splash = new THREE.Mesh(new THREE.BoxGeometry(18, 1.4, 0.06),
+    new THREE.MeshLambertMaterial({ color: 0xf9f8f5 }));
+  splash.position.set(0, 1.8, -6.2); scene.add(splash);
+  for (let row = 0; row < 5; row++) {
+    const grout = new THREE.Mesh(new THREE.BoxGeometry(18, 0.02, 0.07),
+      new THREE.MeshLambertMaterial({ color: 0xdddbd5 }));
+    grout.position.set(0, 1.12 + row*0.28, -6.17); scene.add(grout);
+  }
+
+  // Upper glass-fronted cabinets
+  for (let i = 0; i < 5; i++) {
+    const x = -7.2 + i * 3.6;
+    const upCab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.0, 0.42), cabMat);
+    upCab.position.set(x, 3.2, -6.12); scene.add(upCab);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.72, 0.02),
+      new THREE.MeshBasicMaterial({ color: 0xd0e4f8, transparent: true, opacity: 0.45 }));
+    glass.position.set(x, 3.2, -5.92); scene.add(glass);
+    const vDiv = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.72, 0.03),
+      new THREE.MeshLambertMaterial({ color: 0xe0ddd6 }));
+    vDiv.position.set(x, 3.2, -5.91); scene.add(vDiv);
+  }
+
+  // ── Kitchen island (Row 1 bot workstations) ──
+  const islandBody = new THREE.Mesh(new THREE.BoxGeometry(14, 0.88, 1.4), cabMat);
+  islandBody.position.set(0, 0.44, 3.0); scene.add(islandBody);
+  const islandTop = new THREE.Mesh(new THREE.BoxGeometry(14.3, 0.07, 1.65), oakTopMat);
+  islandTop.position.set(0, 0.895, 3.0); islandTop.castShadow = true; scene.add(islandTop);
+  for (let i = 0; i < 4; i++) {
+    const x = -5.25 + i * 3.5;
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.7, 0.04), cabMat);
+    panel.position.set(x, 0.44, 2.31); scene.add(panel);
+    const iInset = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.52, 0.02),
+      new THREE.MeshLambertMaterial({ color: 0xe8e6e0 }));
+    iInset.position.set(x, 0.44, 2.32); scene.add(iInset);
+  }
+  const islandLbl = document.createElement('div'); islandLbl.className = 'slbl';
+  islandLbl.innerHTML = `<div class="slbl-name" style="color:#d4a870">KITCHEN ISLAND</div><div class="slbl-st" style="color:#b08860">row 1 workstations</div>`;
+  const islandObj = new CSS2DObject(islandLbl); islandObj.position.set(0, 1.5, 3.0); scene.add(islandObj);
+
+  // ── Pendant lights over island ──
+  [-5, 0, 5].forEach(x => {
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.8, 5),
+      new THREE.MeshLambertMaterial({ color: 0x303030 }));
+    cable.position.set(x, 8.6, 2.8); scene.add(cable);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.18, 0.24, 10, 1, true),
+      new THREE.MeshLambertMaterial({ color: 0xc4a060, side: THREE.DoubleSide }));
+    shade.position.set(x, 7.1, 2.8); scene.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5),
+      new THREE.MeshBasicMaterial({ color: 0xfff4d0 }));
+    bulb.position.set(x, 7.1, 2.8); scene.add(bulb);
+    const pt = new THREE.PointLight(0xffcc70, 1.2, 8);
+    pt.position.set(x, 6.9, 2.8); scene.add(pt);
+  });
+
+  // ── Garden window (left wall, z ≈ -5) ──
+  const winGlow = new THREE.DirectionalLight(0x90e890, 0.4);
+  winGlow.position.set(-16, 6, -4); scene.add(winGlow);
+  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 3.8),
+    new THREE.MeshLambertMaterial({ color: 0xe8e4d8 }));
+  winFrame.position.set(-18.92, 5.8, -5); scene.add(winFrame);
+  [-0.9, 0.9].forEach(oz => {
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.6, 1.6),
+      new THREE.MeshBasicMaterial({ color: 0xb8e8a0, transparent: true, opacity: 0.35 }));
+    pane.position.set(-18.88, 5.8, -5+oz); scene.add(pane);
+  });
+  const wBar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 0.06),
+    new THREE.MeshLambertMaterial({ color: 0xe0dcd0 }));
+  wBar.position.set(-18.9, 5.8, -5); scene.add(wBar);
+  const garden = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 4.2),
+    new THREE.MeshBasicMaterial({ color: 0x5aaa50, transparent: true, opacity: 0.18 }));
+  garden.position.set(-19.2, 5.8, -5); garden.rotation.y = Math.PI/2; scene.add(garden);
+  const winLbl = document.createElement('div'); winLbl.className = 'slbl';
+  winLbl.innerHTML = `<div class="slbl-name" style="color:#88cc88">GARDEN VIEW</div><div class="slbl-st" style="color:#7aaa7a">natural light</div>`;
+  const winObj = new CSS2DObject(winLbl); winObj.position.set(-18.0, 8.2, -5); scene.add(winObj);
+
+  // ── Exposed A-frame timber beams (left ceiling) ──
+  const beamMat = new THREE.MeshLambertMaterial({ color: 0x7a5030 });
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 16), beamMat);
+  ridge.position.set(-13.5, 9.7, -2); scene.add(ridge);
+  [-4, -1, 2, 5].forEach(z => {
+    const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 7.5), beamMat);
+    rafter.position.set(-16, 7.8, z); rafter.rotation.z = -0.38; scene.add(rafter);
+  });
+
+  // ── Overhead warm ceiling downlights ──
+  [[-5, 9.75, -4], [0, 9.75, -4], [5, 9.75, -4]].forEach(([x, y, z]) => {
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfff6e8 }));
+    disc.position.set(x, y, z); scene.add(disc);
+    const pt = new THREE.PointLight(0xffd890, 0.65, 18);
+    pt.position.set(x, y-0.15, z); scene.add(pt);
+  });
+
+  buildKitchenFridge();
+  buildBreakfastBar();
 }
 
 /* ═══════════════════════════════
@@ -1229,17 +1280,17 @@ function buildChar(color) {
 let scoutMesh = null;
 function buildScout() {
   const g = new THREE.Group();
-  g.position.set(-9.5, 0, 3.2);
-  g.rotation.y = 0.6;                 // angled toward the room
+  g.position.set(-16.0, 0, -3.0);
+  g.rotation.y = 1.2;                 // angled toward the room from garden window
   scene.add(g);
 
   // blob figure — warm golden colour to stand out from the blue bots
   const fig = buildChar(0xe8a830);
   g.add(fig);
 
-  // a little stool
+  // a little oak stool
   const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,0.5,12),
-    new THREE.MeshLambertMaterial({ color:0x2a3650 }));
+    new THREE.MeshLambertMaterial({ color:0x9a6830 }));
   stool.position.set(0,0.25,0.05); stool.castShadow = true; g.add(stool);
 
   // newspaper held up in front — a tilted white plane with "headlines"
@@ -1386,18 +1437,18 @@ function syncStation(id) {
   }
 }
 
-/* Wander destinations for idle bots — fridge, lounge, whiteboard, open floor */
+/* Wander destinations for idle bots — kitchen: fridge, window, bar stools, island ends */
 const WAYPOINTS = [
-  new THREE.Vector3(-12.8, 0, 5.8),   // near fridge
-  new THREE.Vector3(-12.2, 0, 6.8),   // fridge side
-  new THREE.Vector3(-11.0, 0, 7.2),   // lounge front
-  new THREE.Vector3(-9.8,  0, 7.0),   // lounge right
-  new THREE.Vector3( 3.5,  0,-13.0),  // whiteboard
-  new THREE.Vector3( 5.5,  0,-12.5),  // whiteboard right
-  new THREE.Vector3( 6.5,  0,  3.5),  // open floor right
-  new THREE.Vector3(-3.0,  0,  5.5),  // centre-left
-  new THREE.Vector3( 1.5,  0,  6.0),  // centre
-  new THREE.Vector3(-6.5,  0,  2.0),  // mid-left
+  new THREE.Vector3(-14.8, 0,  2.5),   // fridge front
+  new THREE.Vector3(-13.5, 0,  3.2),   // fridge side
+  new THREE.Vector3(-16.5, 0, -4.5),   // garden window
+  new THREE.Vector3(-15.0, 0, -5.5),   // window side
+  new THREE.Vector3( 12.5, 0,  3.5),   // breakfast bar left stool
+  new THREE.Vector3( 14.5, 0,  3.5),   // breakfast bar right stool
+  new THREE.Vector3( -7.5, 0,  1.0),   // island left end
+  new THREE.Vector3(  7.5, 0,  1.0),   // island right end
+  new THREE.Vector3( -2.0, 0,  6.5),   // open kitchen centre-left
+  new THREE.Vector3(  3.0, 0,  6.0),   // open kitchen centre-right
 ];
 
 /* ═══════════════════════════════
