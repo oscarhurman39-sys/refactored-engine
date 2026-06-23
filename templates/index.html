@@ -299,6 +299,29 @@
     #rs-refresh:disabled { opacity:.4; cursor:wait; }
     #rs-disc { padding:8px 14px; font-size:8px; color:var(--muted); opacity:.7; line-height:1.5; border-top:1px solid var(--border); }
 
+    /* Scout backtest ("does the edge work?") */
+    #rs-bt { border-bottom:1px solid var(--border); padding:10px 14px; }
+    #rs-bt-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    #rs-bt-head span { font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700; }
+    #rs-bt-run {
+      background:rgba(255,204,0,.1); border:1px solid var(--yellow); border-radius:6px;
+      color:var(--yellow); font-family:inherit; font-size:9px; font-weight:900; letter-spacing:1px;
+      padding:6px 9px; cursor:pointer; white-space:nowrap;
+    }
+    #rs-bt-run:hover { background:rgba(255,204,0,.2); }
+    #rs-bt-run:disabled { opacity:.4; cursor:wait; }
+    #rs-bt-note { font-size:9px; color:var(--muted); line-height:1.5; margin-top:7px; }
+    #rs-bt-result { display:none; margin-top:10px; }
+    #rs-bt-verdict { font-size:12px; font-weight:900; line-height:1.3; margin-bottom:8px; }
+    #rs-bt-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px; background:var(--border); border:1px solid var(--border); border-radius:5px; overflow:hidden; }
+    .btc { background:var(--bg); padding:7px 5px; text-align:center; }
+    .btc-l { font-size:8px; color:var(--muted); letter-spacing:.5px; text-transform:uppercase; }
+    .btc-v { font-size:13px; font-weight:900; margin-top:2px; }
+    .btc-s { font-size:8px; color:var(--muted); margin-top:1px; }
+    #rs-bt-chartwrap { height:110px; margin-top:9px; }
+    #rs-bt-cur { font-size:9px; color:var(--muted); line-height:1.6; margin-top:8px; padding:7px 9px;
+      background:rgba(255,255,255,.03); border-radius:5px; border:1px solid var(--border); }
+
     /* ── Money rain (fun) ────────── */
     #rain { position:fixed; inset:0; pointer-events:none; z-index:550; overflow:hidden; }
     .bill {
@@ -473,6 +496,23 @@
     <div id="rs-counts">—</div>
   </div>
   <div id="rs-cats"></div>
+
+  <!-- Does the edge work? — VIX-proxy backtest of the Scout thesis -->
+  <div id="rs-bt">
+    <div id="rs-bt-head">
+      <span>DOES THE EDGE WORK?</span>
+      <button id="rs-bt-run">▶ TEST ON HISTORY</button>
+    </div>
+    <div id="rs-bt-note">Backtests the thesis using VIX (the fear index) as the historical
+      stand-in for news sentiment: hold gold when fear is high, else cash. vs. buy &amp; hold GLD.</div>
+    <div id="rs-bt-result">
+      <div id="rs-bt-verdict">—</div>
+      <div id="rs-bt-grid"></div>
+      <div id="rs-bt-chartwrap"><canvas id="rs-bt-chart"></canvas></div>
+      <div id="rs-bt-cur"></div>
+    </div>
+  </div>
+
   <div id="rs-list"><div class="rs-empty">Scanning public headlines…</div></div>
   <div id="rs-foot">
     <span id="rs-scanned">—</span>
@@ -1489,6 +1529,93 @@ function escapeHtml(s) {
   return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
 
+/* ── "Does the edge work?" — VIX-proxy backtest of the Scout thesis ── */
+let btChart = null, _btBusy = false;
+
+async function runScoutBacktest() {
+  if (_btBusy) return;
+  _btBusy = true;
+  const btn = document.getElementById('rs-bt-run');
+  btn.disabled = true; btn.textContent = '⏳ testing…';
+  setLog('SCOUT · backtesting fear-tilt vs buy & hold…');
+  try {
+    const r = await fetch('/api/scout_backtest', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
+    });
+    const d = await r.json().catch(()=>({}));
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    renderScoutBacktest(d);
+  } catch (err) {
+    toast('Edge test failed: ' + err.message, 't-err');
+  } finally {
+    _btBusy = false; btn.disabled = false; btn.textContent = '↻ RE-TEST';
+  }
+}
+
+function renderScoutBacktest(d) {
+  document.getElementById('rs-bt-result').style.display = 'block';
+  const s = d.strategy, b = d.buyhold, e = d.edge;
+
+  // verdict
+  const v = document.getElementById('rs-bt-verdict');
+  const diffPct = (e.cagr_diff*100);
+  if (e.beat) {
+    v.innerHTML = `✅ Fear-tilt <span style="color:var(--green)">beat</span> buy &amp; hold `+
+      `by ${(e.sharpe_diff>=0?'+':'')}${e.sharpe_diff.toFixed(2)} Sharpe `+
+      `(${diffPct>=0?'+':''}${diffPct.toFixed(1)}% CAGR), invested only ${d.time_invested_pct}% of the time.`;
+    v.style.color = 'var(--text)';
+  } else {
+    v.innerHTML = `❌ Fear-tilt <span style="color:var(--red)">did not beat</span> buy &amp; hold `+
+      `(${e.sharpe_diff>=0?'+':''}${e.sharpe_diff.toFixed(2)} Sharpe, ${diffPct>=0?'+':''}${diffPct.toFixed(1)}% CAGR). `+
+      `Honest result: the simple fear proxy isn't a reliable edge here.`;
+    v.style.color = 'var(--text)';
+  }
+
+  // metric grid: strategy vs B&H
+  const fmtP = x => (x>=0?'+':'')+(x*100).toFixed(1)+'%';
+  document.getElementById('rs-bt-grid').innerHTML =
+    `<div class="btc"><div class="btc-l">Sharpe</div>`+
+      `<div class="btc-v" style="color:${s.sharpe>=b.sharpe?'var(--green)':'var(--red)'}">${s.sharpe.toFixed(2)}</div>`+
+      `<div class="btc-s">B&amp;H ${b.sharpe.toFixed(2)}</div></div>`+
+    `<div class="btc"><div class="btc-l">CAGR</div>`+
+      `<div class="btc-v" style="color:${s.cagr>=b.cagr?'var(--green)':'var(--red)'}">${fmtP(s.cagr)}</div>`+
+      `<div class="btc-s">B&amp;H ${fmtP(b.cagr)}</div></div>`+
+    `<div class="btc"><div class="btc-l">Max DD</div>`+
+      `<div class="btc-v" style="color:${s.max_drawdown<=b.max_drawdown?'var(--green)':'var(--red)'}">${(s.max_drawdown*100).toFixed(0)}%</div>`+
+      `<div class="btc-s">B&amp;H ${(b.max_drawdown*100).toFixed(0)}%</div></div>`;
+
+  // overlay chart
+  const eq = d.equity || {};
+  if (typeof Chart !== 'undefined' && eq.strategy && eq.strategy.length) {
+    if (btChart) { btChart.destroy(); btChart = null; }
+    const ctx = document.getElementById('rs-bt-chart').getContext('2d');
+    btChart = new Chart(ctx, {
+      type:'line',
+      data:{ labels: eq.strategy.map((_,i)=>i), datasets:[
+        { label:'Fear-tilt', data:eq.strategy, borderColor:'#ffcc00', backgroundColor:'rgba(255,204,0,.08)', borderWidth:1.5, pointRadius:0, fill:true, tension:.25 },
+        { label:'Buy & Hold', data:eq.buyhold, borderColor:'#8caad2', borderWidth:1, pointRadius:0, borderDash:[4,3], fill:false, tension:.25 },
+      ]},
+      options:{ responsive:true, maintainAspectRatio:false, animation:{duration:300},
+        plugins:{ legend:{ display:true, labels:{ color:'#8caad2', font:{family:'Courier New',size:8}, boxWidth:10 } } },
+        scales:{ x:{display:false}, y:{ grid:{color:'rgba(255,255,255,.04)'}, ticks:{ color:'#3a5060', font:{family:'Courier New',size:8} } } } },
+    });
+  }
+
+  // current regime alignment
+  const c = d.current;
+  const alignTxt = c.in_fear_regime
+    ? `🔴 <b>Fear regime ON</b> (VIX ${c.vix} > median ${c.vix_median}) → thesis says hold gold.`
+    : `🟢 <b>Calm regime</b> (VIX ${c.vix} ≤ median ${c.vix_median}) → thesis says stay in cash.`;
+  const biasTxt = c.scout_bias > 0
+    ? `Live Scout news bias is <b style="color:var(--green)">+${c.scout_bias}</b> (bullish gold).`
+    : c.scout_bias < 0
+      ? `Live Scout news bias is <b style="color:var(--red)">${c.scout_bias}</b> (bearish gold).`
+      : `Live Scout news bias is <b>neutral</b>.`;
+  document.getElementById('rs-bt-cur').innerHTML =
+    `${alignTxt}<br>${biasTxt}` + (c.aligned ? ` <b style="color:var(--green)">News + fear agree.</b>` : '') +
+    `<br><span style="opacity:.6">Through ${d.data_end} · ${d.data_bars} bars · VIX proxy, ${d.window}-day window.</span>`;
+}
+
 /* ═══════════════════════════════
    SIDEBAR
 ═══════════════════════════════ */
@@ -1718,6 +1845,7 @@ document.getElementById('btn-scout').addEventListener('click', openResearch);
 document.getElementById('mob-scout').addEventListener('click', openResearch);
 document.getElementById('rs-close').addEventListener('click', closeResearch);
 document.getElementById('rs-refresh').addEventListener('click', ()=>fetchResearch(true));
+document.getElementById('rs-bt-run').addEventListener('click', runScoutBacktest);
 document.getElementById('btn-back').addEventListener('click', ()=>{ zoomOut(); closeDetail(); });
 document.getElementById('ph-close').addEventListener('click', closeDetail);
 document.getElementById('d-run').addEventListener('click', ()=>{ if (openBot) runBot(openBot); });

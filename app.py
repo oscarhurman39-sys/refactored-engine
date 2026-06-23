@@ -131,6 +131,28 @@ def _fetch_gld_live() -> pd.DataFrame:
     return df
 
 
+_vix_live_cache: dict = {"data": None, "ts": 0.0}
+
+
+def _fetch_vix_live() -> pd.Series:
+    """Download ~10 years of ^VIX daily closes via yfinance, cached 1 hour."""
+    now = time.time()
+    if now - _vix_live_cache["ts"] < _GLD_LIVE_TTL and _vix_live_cache["data"] is not None:
+        return _vix_live_cache["data"]
+
+    raw = yf.download("^VIX", period="10y", interval="1d", progress=False, auto_adjust=True)
+    if raw.empty:
+        raise ValueError("yfinance returned empty VIX dataset")
+    if isinstance(raw.columns, pd.MultiIndex):
+        raw.columns = raw.columns.droplevel(1)
+    s = raw["Close"].dropna().sort_index()
+    s.name = "VIX"
+
+    _vix_live_cache["data"] = s
+    _vix_live_cache["ts"] = now
+    return s
+
+
 def _get_data(source: str) -> pd.DataFrame:
     if source == "gld_live":
         return _fetch_gld_live()   # owns its own time-based cache
@@ -233,6 +255,94 @@ def api_research():
     """
     force = request.args.get("force") == "1"
     return jsonify(research.get_research(force=force))
+
+
+@app.route("/api/scout_backtest", methods=["POST"])
+def api_scout_backtest():
+    """Measure the Scout's thesis ('buy gold when fear is high') on history.
+
+    Historical news sentiment isn't available, so we use the VIX (the fear
+    index) as the backtestable PROXY for the same safe-haven idea:
+    go long GLD when VIX sits above its trailing median (a 'fear regime'),
+    otherwise stay in cash. We compare that to simply buying & holding GLD.
+
+    RESEARCH/EDUCATION ONLY — a hypothesis test on past data, not advice.
+    """
+    window = int((request.json or {}).get("window", 30))
+    window = max(10, min(120, window))
+
+    try:
+        gld = _fetch_gld_live()
+        vix = _fetch_vix_live()
+    except Exception:
+        return jsonify({"error": "Live GLD/VIX data unavailable (Yahoo Finance "
+                                 "unreachable). Try again shortly."}), 502
+
+    # Align VIX onto GLD trading days
+    vix_al = vix.reindex(gld.index).ffill().bfill()
+    med = vix_al.rolling(window, min_periods=10).median()
+    fear = (vix_al > med)                       # True when fear is elevated
+    pos = fear.astype(float)                    # long gold in fear, flat otherwise
+    # leak-free: pos[t] uses VIX & median known at close of t; engine lags 1 bar
+
+    def _sig(d: pd.DataFrame) -> pd.Series:
+        return pos.reindex(d.index).fillna(0.0)
+
+    strat = Backtest(gld, _sig, cost_model=DEFAULT_COST, label="Scout Fear-Tilt").run()
+    bah = _bah(gld)
+
+    # Sample both equity curves to ~300 points for the overlay chart
+    eq_s, eq_b = strat.equity, bah.equity
+    step = max(1, len(eq_s) // 300)
+    idx = eq_s.index[::step]
+
+    sm, bm = strat.metrics, bah.metrics
+    days_in = float(pos.mean())                 # fraction of time invested
+
+    # How does today's live Scout bias line up with the fear regime?
+    res = research.get_research()
+    bias = res.get("bias", 0)
+    cur_vix = float(vix_al.iloc[-1])
+    cur_med = float(med.iloc[-1])
+    in_fear = bool(cur_vix > cur_med)
+
+    return jsonify({
+        "window": window,
+        "data_end": str(gld.index[-1].date()),
+        "data_bars": len(gld),
+        "time_invested_pct": round(days_in * 100, 1),
+        "strategy": {
+            "sharpe": _safe(sm["sharpe"], 3),
+            "cagr":   _safe(sm["cagr"], 4),
+            "max_drawdown": _safe(abs(sm["max_drawdown"]), 4),
+            "num_trades": int(sm["num_trades"]),
+        },
+        "buyhold": {
+            "sharpe": _safe(bm["sharpe"], 3),
+            "cagr":   _safe(bm["cagr"], 4),
+            "max_drawdown": _safe(abs(bm["max_drawdown"]), 4),
+        },
+        "edge": {
+            "cagr_diff":   _safe(sm["cagr"] - bm["cagr"], 4),
+            "sharpe_diff": _safe(sm["sharpe"] - bm["sharpe"], 3),
+            "beat": bool(sm["sharpe"] > bm["sharpe"]),
+        },
+        "current": {
+            "vix": round(cur_vix, 2),
+            "vix_median": round(cur_med, 2),
+            "in_fear_regime": in_fear,
+            "scout_bias": bias,
+            "aligned": bool(in_fear and bias > 0),
+        },
+        "equity": {
+            "dates":    [str(d.date()) for d in idx],
+            "strategy": [round(float(v), 2) for v in eq_s.iloc[::step].values],
+            "buyhold":  [round(float(v), 2) for v in eq_b.reindex(eq_s.index).iloc[::step].values],
+        },
+        "disclaimer": ("VIX-proxy hypothesis test on past data. News sentiment "
+                       "history isn't available, so this is the measurable analog "
+                       "of the Scout's idea — research/education only, not advice."),
+    })
 
 
 @app.route("/api/bots")
