@@ -642,8 +642,9 @@ sun.position.set(14, 24, 14); sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left:-24, right:24, top:24, bottom:-24, near:.5, far:90 });
 sun.shadow.mapSize.set(2048, 2048);
 scene.add(sun);
-scene.add(Object.assign(new THREE.DirectionalLight(0x1a2a44, .7),
-  { position: new THREE.Vector3(-10, 8, -10) }));
+const fill = new THREE.DirectionalLight(0x1a2a44, .7);
+fill.position.set(-10, 8, -10);
+scene.add(fill);
 
 /* ── Helper: box mesh ── */
 function mkBox(w, h, d, color, emissive=0, ei=0) {
