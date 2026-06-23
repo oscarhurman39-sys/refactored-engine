@@ -802,26 +802,21 @@ const store = (() => {
 const canvas = document.getElementById('c');
 const scene  = new THREE.Scene();
 
-/* ── Painterly "blue period" backdrop ──
-   A soft vertical gradient drawn to a canvas, used as the scene
-   background. Deep midnight blue up top melting into a warmer steel
-   blue near the horizon — Picasso blue, not server-room black. */
 function makeGradientTexture() {
   const c = document.createElement('canvas');
   c.width = 16; c.height = 256;
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0.0, '#0b1d33');   // deep midnight
-  g.addColorStop(0.45, '#16395c');  // cobalt
-  g.addColorStop(0.8, '#27557d');   // steel blue
-  g.addColorStop(1.0, '#3a6d96');   // lighter horizon
+  g.addColorStop(0.0,  '#c6d4e8');
+  g.addColorStop(0.55, '#dce7f2');
+  g.addColorStop(1.0,  '#eef2f8');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 scene.background = makeGradientTexture();
-scene.fog = new THREE.FogExp2(0x1a3a5c, 0.022);
+scene.fog = new THREE.Fog(0xdce7f2, 24, 58);
 
 const FRUSTUM = 16.5;
 let aspect = innerWidth / innerHeight;
@@ -850,21 +845,18 @@ lr.setSize(innerWidth, innerHeight);
 lr.domElement.id = 'lr';
 document.body.appendChild(lr.domElement);
 
-/* ── Lighting (painterly: cool blue ambient + warm key) ── */
-scene.add(new THREE.AmbientLight(0x3a5878, 2.6));
-// Warm "studio window" key light raking across the floor
-const sun = new THREE.DirectionalLight(0xffe8c4, 2.3);
-sun.position.set(10, 20, 12); sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left:-18, right:18, top:18, bottom:-18, near:.5, far:80 });
+/* ── Lighting — bright modern office ── */
+scene.add(new THREE.AmbientLight(0xffffff, 2.4));
+const sun = new THREE.DirectionalLight(0xfff6e8, 3.0);
+sun.position.set(12, 22, 14); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left:-20, right:20, top:20, bottom:-20, near:.5, far:80 });
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0004;
+sun.shadow.bias = -0.0003;
 scene.add(sun);
-// Cool fill from the opposite side keeps shadows blue, not black
-const fill = new THREE.DirectionalLight(0x4d77a8, 1.1);
-fill.position.set(-12, 9, -8);
+const fill = new THREE.DirectionalLight(0xe8f0ff, 1.4);
+fill.position.set(-10, 14, -6);
 scene.add(fill);
-// Soft overhead bounce
-const bounce = new THREE.HemisphereLight(0x6f93bd, 0x14233a, 0.8);
+const bounce = new THREE.HemisphereLight(0xffffff, 0xc8d8e8, 1.0);
 scene.add(bounce);
 
 /* ── Helper: box mesh ── */
@@ -909,45 +901,128 @@ function makeFloorTexture() {
 }
 
 /* ═══════════════════════════════
-   ROOM  (clean painterly studio)
+   ROOM  (bright modern office)
 ═══════════════════════════════ */
+function buildFridge() {
+  const fridgeMat = new THREE.MeshLambertMaterial({ color: 0xe2e6ee });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.75), fridgeMat);
+  body.position.set(-13.5, 0.9, 6.2); body.castShadow = true; scene.add(body);
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.91, 0.03, 0.76),
+    new THREE.MeshLambertMaterial({ color: 0xb8bcc8 }));
+  seam.position.set(-13.5, 1.18, 6.2); scene.add(seam);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.48, 6),
+    new THREE.MeshLambertMaterial({ color: 0x888ea0 }));
+  handle.position.set(-13.08, 0.95, 5.88); handle.rotation.z = Math.PI / 2; scene.add(handle);
+  const labDiv = document.createElement('div'); labDiv.className = 'slbl';
+  labDiv.innerHTML = `<div class="slbl-name" style="color:#6aaddd">FRIDGE</div><div class="slbl-st" style="color:#6a8aaa">snacks · break</div>`;
+  const labObj = new CSS2DObject(labDiv); labObj.position.set(-13.5, 2.1, 6.2); scene.add(labObj);
+}
+
+function buildCouch() {
+  const couchMat = new THREE.MeshLambertMaterial({ color: 0x5b8fc4 });
+  const darkMat  = new THREE.MeshLambertMaterial({ color: 0x4270a0 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.44, 1.2), couchMat);
+  seat.position.set(-11, 0.22, 7.6); seat.castShadow = seat.receiveShadow = true; scene.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.78, 0.36), couchMat);
+  back.position.set(-11, 0.83, 8.18); scene.add(back);
+  [-1.575, 1.575].forEach(ox => {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.62, 1.2), couchMat);
+    arm.position.set(-11 + ox, 0.53, 7.6); scene.add(arm);
+  });
+  [-11.95, -11, -10.05].forEach(x => {
+    const cush = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 1.0), darkMat);
+    cush.position.set(x, 0.48, 7.55); scene.add(cush);
+  });
+  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.07, 0.85),
+    new THREE.MeshLambertMaterial({ color: 0xd4c4a8 }));
+  tableTop.position.set(-11, 0.42, 6.6); scene.add(tableTop);
+  [[-1, 0], [1, 0]].forEach(([ox]) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.38, 0.07),
+      new THREE.MeshLambertMaterial({ color: 0xa89878 }));
+    leg.position.set(-11 + ox * 1.0, 0.19, 6.6); scene.add(leg);
+  });
+  const labDiv = document.createElement('div'); labDiv.className = 'slbl';
+  labDiv.innerHTML = `<div class="slbl-name" style="color:#6aaddd">LOUNGE</div><div class="slbl-st" style="color:#6a8aaa">idle · break time</div>`;
+  const labObj = new CSS2DObject(labDiv); labObj.position.set(-11, 1.55, 7.6); scene.add(labObj);
+}
+
 function buildRoom() {
-  // Painted wooden floor
-  const floorMat = new THREE.MeshLambertMaterial({ map: makeFloorTexture() });
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(34, 0.3, 28), floorMat);
-  floor.position.set(0, -0.15, 0); floor.receiveShadow = true; scene.add(floor);
+  // Light grey laminate floor
+  const floorMat = new THREE.MeshLambertMaterial({ color: 0xd0d6e0 });
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(38, 0.2, 32), floorMat);
+  floor.position.set(0, -0.1, 0); floor.receiveShadow = true; scene.add(floor);
 
-  // A soft rug under the whole bot cluster — warm ochre to pop against blue
-  const rug = new THREE.Mesh(
-    new THREE.BoxGeometry(15.5, 0.04, 11),
-    new THREE.MeshLambertMaterial({ color: 0x8a6a3a })
-  );
-  rug.position.set(0, 0.02, -0.4); rug.receiveShadow = true; scene.add(rug);
-  const rugBorder = new THREE.Mesh(
-    new THREE.BoxGeometry(16.2, 0.03, 11.7),
-    new THREE.MeshLambertMaterial({ color: 0x6f4f2a })
-  );
-  rugBorder.position.set(0, 0.015, -0.4); scene.add(rugBorder);
+  // Slightly lighter work-area tile
+  const tile = new THREE.Mesh(new THREE.BoxGeometry(16, 0.05, 13),
+    new THREE.MeshLambertMaterial({ color: 0xe0e5ee }));
+  tile.position.set(0, 0.025, -0.3); tile.receiveShadow = true; scene.add(tile);
 
-  // Two simple plaster walls (no neon, no racks)
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0x244562 });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(34, 12, 0.3), wallMat);
-  back.position.set(0, 6, -13); back.receiveShadow = true; scene.add(back);
-  const left = new THREE.Mesh(new THREE.BoxGeometry(0.3, 12, 28), wallMat);
-  left.position.set(-17, 6, 0); left.receiveShadow = true; scene.add(left);
+  // White walls
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf0f3f8 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(38, 14, 0.3), wallMat);
+  back.position.set(0, 7, -15); back.receiveShadow = true; scene.add(back);
+  const leftW = new THREE.Mesh(new THREE.BoxGeometry(0.3, 14, 32), wallMat);
+  leftW.position.set(-19, 7, 0); leftW.receiveShadow = true; scene.add(leftW);
 
-  // A big framed "painting" on the back wall — a nod to the studio vibe.
-  // Deep cobalt canvas with a pale crescent (very loosely "the blue church").
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(7, 4.6, 0.2),
-    new THREE.MeshLambertMaterial({ color: 0x2e1f12 }));
-  frame.position.set(0, 6.2, -12.8); scene.add(frame);
-  const art = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 3.9), makeArtMaterial());
-  art.position.set(0, 6.2, -12.68); scene.add(art);
+  // Baseboard stripe
+  const base = new THREE.Mesh(new THREE.BoxGeometry(38, 0.18, 0.08),
+    new THREE.MeshLambertMaterial({ color: 0xc8cdd8 }));
+  base.position.set(0, 0.09, -14.86); scene.add(base);
 
-  // A warm window of light on the back wall (the "studio window")
-  const win = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 6.2),
-    new THREE.MeshBasicMaterial({ color: 0xffe7bd, transparent: true, opacity: 0.5 }));
-  win.position.set(-11.5, 6, -12.78); scene.add(win);
+  // ── Whiteboard / Kanban board ──
+  const wbFrame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.14),
+    new THREE.MeshLambertMaterial({ color: 0xa8b0c0 }));
+  wbFrame.position.set(3.5, 6.5, -14.8); scene.add(wbFrame);
+  const wb = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.8),
+    new THREE.MeshLambertMaterial({ color: 0xfafbfd }));
+  wb.position.set(3.5, 6.5, -14.72); scene.add(wb);
+  // coloured kanban column headers
+  const kbCols = [0xee4455, 0xf5a623, 0x29cc6a, 0x2e78d8];
+  kbCols.forEach((col, i) => {
+    const hdr = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.24, 0.02),
+      new THREE.MeshBasicMaterial({ color: col }));
+    hdr.position.set(3.5 - 1.65 + i * 1.1, 7.7, -14.71); scene.add(hdr);
+    // a couple of card stubs per column
+    [6.8, 6.3, 5.8].forEach(y => {
+      const card = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.32, 0.01),
+        new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      card.position.set(3.5 - 1.65 + i * 1.1, y, -14.71); scene.add(card);
+    });
+  });
+  const kbLabel = document.createElement('div'); kbLabel.className = 'slbl';
+  kbLabel.innerHTML = `<div class="slbl-name" style="color:#4a88d8">KANBAN WALL</div><div class="slbl-st" style="color:#5a7090">ideas & planning</div>`;
+  const kbObj = new CSS2DObject(kbLabel); kbObj.position.set(3.5, 8.5, -14.7); scene.add(kbObj);
+
+  // ── Big window pane (left wall) ──
+  const winPane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 5.5, 4.5),
+    new THREE.MeshBasicMaterial({ color: 0xd0e8ff, transparent: true, opacity: 0.35 }));
+  winPane.position.set(-18.86, 6.5, -6); scene.add(winPane);
+  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 5.8, 4.8),
+    new THREE.MeshLambertMaterial({ color: 0xdde3ee }));
+  winFrame.position.set(-18.94, 6.5, -6); scene.add(winFrame);
+
+  // ── Corner plant ──
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.42, 10),
+    new THREE.MeshLambertMaterial({ color: 0xc87840 }));
+  pot.position.set(-15, 0.21, -12); scene.add(pot);
+  const leaf1 = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8),
+    new THREE.MeshLambertMaterial({ color: 0x3aaa50 }));
+  leaf1.position.set(-15, 1.0, -12); leaf1.scale.y = 1.25; scene.add(leaf1);
+  const leaf2 = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 6),
+    new THREE.MeshLambertMaterial({ color: 0x2c8c40 }));
+  leaf2.position.set(-14.5, 1.3, -12.4); scene.add(leaf2);
+
+  // ── Overhead ceiling lights (long strips) ──
+  [[-2, 9.8, 0], [4, 9.8, 0]].forEach(([x, y, z]) => {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 13),
+      new THREE.MeshBasicMaterial({ color: 0xfff9f0 }));
+    strip.position.set(x, y, z); scene.add(strip);
+    const pt = new THREE.PointLight(0xfff8ee, 0.7, 22);
+    pt.position.set(x, y - 0.3, z); scene.add(pt);
+  });
+
+  buildFridge();
+  buildCouch();
 }
 
 /* The little painting on the wall — drawn to a canvas, blue-period palette. */
@@ -1042,11 +1117,16 @@ function buildStation(id, bot) {
   /* keyboard */
   const kb = mkBox(.88,.03,.3, 0x0c1626); kb.position.set(.48,.9,-.01); g.add(kb);
 
-  /* character — a little artist standing behind the desk */
+  /* character — scene-level blob so it can wander freely when idle */
   const charGrp = buildChar(bot.hex);
-  charGrp.position.set(0.1, 0, -1.05);
-  charGrp.userData.baseY = 0; charGrp.userData.baseX = 0.1;
-  g.add(charGrp);
+  const homeX = COL_X[bot.col] + 0.1;
+  const homeZ = ROW_Z[bot.row] - 1.05;
+  charGrp.position.set(homeX, 0, homeZ);
+  charGrp.userData.homePos   = new THREE.Vector3(homeX, 0, homeZ);
+  charGrp.userData.targetPos = new THREE.Vector3(homeX, 0, homeZ);
+  charGrp.userData.walking   = false;
+  charGrp.userData.waitUntil = null;
+  scene.add(charGrp);
 
   /* status lamp on the desk corner (glows with state) */
   const lampStand = mkBox(.04,.42,.04, 0x2a3447); lampStand.position.set(-1.05,1.06,0); g.add(lampStand);
@@ -1089,73 +1169,58 @@ function buildStation(id, bot) {
   };
 }
 
-/* A little painterly artist-trader. Feet at y=0 so the group sits on
-   the floor. ~1.5 units tall. Accent `color` = the bot's hue (their
-   smock + beret), blue-period skin, dark trousers. Returns a group with
-   userData.arms for animation. */
+/* Sims-style blob agent. Feet at y=0, ~1.4 units tall.
+   Big round head + capsule body in the bot's accent colour.
+   userData.arms and .legs are pivot groups for walking/gesture animation. */
 function buildChar(color) {
-  const g = new THREE.Group();
-  const accent   = new THREE.Color(color);
-  const smockMat = new THREE.MeshLambertMaterial({ color: accent });
-  const darkMat  = new THREE.MeshLambertMaterial({ color: 0x1b2f48 });   // trousers
-  const skinMat  = new THREE.MeshLambertMaterial({ color: 0xb6a7b0 });   // muted blue-period skin
-  const beretMat = new THREE.MeshLambertMaterial({ color: accent.clone().multiplyScalar(0.7) });
+  const g   = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color });
+  const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const eyeDark  = new THREE.MeshBasicMaterial({ color: 0x181c24 });
 
-  const part = (w,h,d,mat) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
-    m.castShadow = true; return m;
-  };
-
-  // legs
-  [-1,1].forEach(s => {
-    const leg = part(0.16, 0.55, 0.18, darkMat);
-    leg.position.set(s*0.13, 0.275, 0); g.add(leg);
-    const shoe = part(0.2, 0.1, 0.28, new THREE.MeshLambertMaterial({ color:0x12233a }));
-    shoe.position.set(s*0.13, 0.05, 0.04); g.add(shoe);
+  // Legs (pivots so they swing while walking)
+  const legs = [];
+  [-1, 1].forEach(s => {
+    const pivot = new THREE.Group();
+    pivot.position.set(s * 0.12, 0.34, 0);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.24, 5, 8), mat);
+    leg.position.y = -0.14; leg.castShadow = true; pivot.add(leg);
+    g.add(pivot); legs.push(pivot);
   });
 
-  // torso (the smock — bot's colour)
-  const torso = part(0.46, 0.6, 0.26, smockMat);
-  torso.position.y = 0.86; g.add(torso);
-  // collar
-  const collar = part(0.3, 0.08, 0.28, new THREE.MeshLambertMaterial({ color:0xe8e2d6 }));
-  collar.position.y = 1.14; g.add(collar);
+  // Body
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.36, 7, 12), mat);
+  body.position.y = 0.58; body.castShadow = true; g.add(body);
 
-  // arms — stored for animation (resting on the desk)
+  // Arms (pivots for gesture animation)
   const arms = [];
-  [-1,1].forEach(s => {
+  [-1, 1].forEach(s => {
     const pivot = new THREE.Group();
-    pivot.position.set(s*0.3, 1.08, 0);
-    const arm = part(0.13, 0.5, 0.13, smockMat);
-    arm.position.y = -0.22; pivot.add(arm);
-    const hand = part(0.12, 0.12, 0.12, skinMat);
-    hand.position.y = -0.46; pivot.add(hand);
-    pivot.rotation.x = -0.5;           // reaching forward to the desk
+    pivot.position.set(s * 0.33, 0.73, 0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.22, 5, 8), mat);
+    arm.position.y = -0.13; arm.castShadow = true; pivot.add(arm);
     g.add(pivot); arms.push(pivot);
   });
 
-  // neck + head
-  const neck = part(0.12, 0.1, 0.12, skinMat); neck.position.y = 1.2; g.add(neck);
-  const head = part(0.34, 0.36, 0.32, skinMat); head.position.y = 1.43; g.add(head);
+  // Big round head — the signature Sims look
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 14, 10), mat);
+  head.position.y = 1.1; head.castShadow = true; g.add(head);
 
-  // simple face — two eyes (a little soul)
-  [-1,1].forEach(s => {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.07,0.02),
-      new THREE.MeshBasicMaterial({ color:0x14202f }));
-    eye.position.set(s*0.08, 1.46, 0.17); g.add(eye);
+  // Eyes: white sphere + dark pupil
+  [-1, 1].forEach(s => {
+    const ew = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), eyeWhite);
+    ew.position.set(s * 0.1, 1.14, 0.27); g.add(ew);
+    const ep = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 5), eyeDark);
+    ep.position.set(s * 0.1, 1.14, 0.31); g.add(ep);
   });
-  // a tiny moustache-ish brow for character
-  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.03,0.02),
-    new THREE.MeshBasicMaterial({ color:0x223247 }));
-  brow.position.set(0, 1.53, 0.17); g.add(brow);
 
-  // the BERET — artist signature, tilted
-  const beret = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.1, 16), beretMat);
-  beret.position.set(0.04, 1.64, -0.01); beret.rotation.z = 0.22; beret.castShadow = true; g.add(beret);
-  const nub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8), beretMat);
-  nub.position.set(0.04, 1.72, -0.01); g.add(nub);
+  // Tiny smile
+  const smile = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.022, 0.015),
+    new THREE.MeshBasicMaterial({ color: 0x181c24 }));
+  smile.position.set(0, 1.05, 0.31); g.add(smile);
 
   g.userData.arms = arms;
+  g.userData.legs = legs;
   return g;
 }
 
@@ -1168,8 +1233,8 @@ function buildScout() {
   g.rotation.y = 0.6;                 // angled toward the room
   scene.add(g);
 
-  // the figure (warm ochre smock to stand apart from the blue traders)
-  const fig = buildChar(0xc9a24b);
+  // blob figure — warm golden colour to stand out from the blue bots
+  const fig = buildChar(0xe8a830);
   g.add(fig);
 
   // a little stool
@@ -1321,6 +1386,20 @@ function syncStation(id) {
   }
 }
 
+/* Wander destinations for idle bots — fridge, lounge, whiteboard, open floor */
+const WAYPOINTS = [
+  new THREE.Vector3(-12.8, 0, 5.8),   // near fridge
+  new THREE.Vector3(-12.2, 0, 6.8),   // fridge side
+  new THREE.Vector3(-11.0, 0, 7.2),   // lounge front
+  new THREE.Vector3(-9.8,  0, 7.0),   // lounge right
+  new THREE.Vector3( 3.5,  0,-13.0),  // whiteboard
+  new THREE.Vector3( 5.5,  0,-12.5),  // whiteboard right
+  new THREE.Vector3( 6.5,  0,  3.5),  // open floor right
+  new THREE.Vector3(-3.0,  0,  5.5),  // centre-left
+  new THREE.Vector3( 1.5,  0,  6.0),  // centre
+  new THREE.Vector3(-6.5,  0,  2.0),  // mid-left
+];
+
 /* ═══════════════════════════════
    ANIMATION LOOP
 ═══════════════════════════════ */
@@ -1345,32 +1424,76 @@ function animate() {
       m.beaconLight.intensity = 2.6*(.5+.5*Math.sin(t*9+off));
     }
 
-    /* character animation per state (feet stay on the floor: baseY=0) */
-    const cg = m.charGrp, baseY = cg.userData.baseY ?? 0, baseX = cg.userData.baseX ?? 0;
+    /* ── Blob character: wander when idle, desk when busy ── */
+    const cg   = m.charGrp;
+    const home = cg.userData.homePos;
     const arms = cg.userData.arms || [];
-    if (s==='running') {
-      cg.position.y = baseY + Math.abs(Math.sin(t*6+off*2))*.05;   // busy little bounce
-      cg.position.x = baseX;
-      cg.rotation.y = Math.sin(t*1.4+off)*.12;
-      // arms working at the desk
-      arms.forEach((a,i)=>{ a.rotation.x = -0.5 + Math.sin(t*9 + i*Math.PI + off)*0.35; });
-    } else if (s==='idle') {
-      cg.position.y = baseY + Math.sin(t*1.1+off)*.012;            // gentle breathing
-      cg.position.x = baseX;
-      cg.rotation.y = Math.sin(t*.3+off)*.1;
-      arms.forEach((a,i)=>{ a.rotation.x = -0.5 + Math.sin(t*1.1 + i + off)*0.06; });
-    } else if (s==='done') {
-      cg.position.y = baseY + Math.abs(Math.sin(t*3+off))*.06;     // happy little hop
-      cg.position.x = baseX; cg.rotation.y = 0;
-      arms.forEach(a=>{ a.rotation.x = -2.2; });                   // arms up, celebrating
-    } else if (s==='error') {
-      cg.position.y = baseY;
-      cg.position.x = baseX + (Math.random()-.5)*.05;              // frustrated shake
-      arms.forEach(a=>{ a.rotation.x = -0.2; });
+    const legs = cg.userData.legs || [];
+
+    if (s === STATUS.IDLE) {
+      // wandering logic
+      const distToTarget = cg.position.distanceTo(cg.userData.targetPos);
+      if (distToTarget < 0.2) {
+        cg.userData.walking = false;
+        if (!cg.userData.waitUntil) cg.userData.waitUntil = t + 1.5 + Math.random() * 5;
+        if (t > cg.userData.waitUntil) {
+          cg.userData.waitUntil = null;
+          const pts = [home, home, ...WAYPOINTS]; // weight home 2x so they return often
+          cg.userData.targetPos = pts[Math.floor(Math.random() * pts.length)].clone();
+        }
+      } else {
+        cg.userData.walking = true;
+        const dir = cg.userData.targetPos.clone().sub(cg.position).normalize();
+        const targetAngle = Math.atan2(dir.x, dir.z);
+        cg.rotation.y = THREE.MathUtils.lerp(cg.rotation.y, targetAngle, 0.1);
+        cg.position.lerp(cg.userData.targetPos, 0.013);
+      }
+    } else {
+      // running / done / error → return to desk
+      cg.userData.waitUntil = null;
+      cg.userData.targetPos = home.clone();
+      const dh = cg.position.distanceTo(home);
+      if (dh > 0.06) {
+        cg.userData.walking = dh > 0.35;
+        const dir = home.clone().sub(cg.position).normalize();
+        cg.rotation.y = THREE.MathUtils.lerp(cg.rotation.y, Math.atan2(dir.x, dir.z), 0.12);
+        cg.position.lerp(home, 0.07);
+      } else {
+        cg.userData.walking = false;
+        cg.rotation.y = THREE.MathUtils.lerp(cg.rotation.y, 0, 0.08);
+      }
+    }
+
+    // leg + arm animation based on motion / state
+    if (cg.userData.walking) {
+      legs.forEach((l, i) => { l.rotation.x = Math.sin(t * 8 + off + i * Math.PI) * 0.55; });
+      arms.forEach((a, i) => { a.rotation.x = Math.sin(t * 8 + off + (i + 1) * Math.PI) * 0.32; });
+      cg.position.y = home.y + Math.abs(Math.sin(t * 8 + off)) * 0.05;
+    } else if (s === STATUS.RUNNING) {
+      // typing at desk — arms bounce
+      cg.position.y = home.y + Math.abs(Math.sin(t * 6 + off)) * 0.03;
+      arms.forEach((a, i) => { a.rotation.x = -0.55 + Math.sin(t * 9 + i * Math.PI + off) * 0.38; });
+      legs.forEach(l => { l.rotation.x = 0; });
+    } else if (s === STATUS.DONE) {
+      // celebration — happy hop, arms up
+      cg.position.y = home.y + Math.abs(Math.sin(t * 3.5 + off)) * 0.1;
+      arms.forEach(a => { a.rotation.x = -2.1 + Math.sin(t * 4 + off) * 0.2; });
+      legs.forEach(l => { l.rotation.x = 0; });
+    } else if (s === STATUS.ERROR) {
+      // frustrated shake
+      cg.position.y = home.y;
+      cg.position.x += (Math.random() - 0.5) * 0.04;
+      arms.forEach(a => { a.rotation.x = -0.18; });
+      legs.forEach(l => { l.rotation.x = 0; });
+    } else {
+      // idle standing — gentle sway
+      cg.position.y = home.y + Math.sin(t * 1.2 + off) * 0.012;
+      arms.forEach((a, i) => { a.rotation.x = Math.sin(t * 1.2 + i + off) * 0.07; });
+      legs.forEach(l => { l.rotation.x = 0; });
     }
 
     /* monitor flicker (running) */
-    if (s==='running') m.monitor.material.emissiveIntensity = .28+.14*Math.sin(t*5.5+off);
+    if (s === STATUS.RUNNING) m.monitor.material.emissiveIntensity = .28 + .14 * Math.sin(t * 5.5 + off);
 
     /* confidence ring slow rotation */
     m.ring.rotation.z = t * .18 + off;
