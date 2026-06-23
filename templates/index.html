@@ -412,15 +412,15 @@
       lo.innerHTML =
         '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
         '<div class="ld-sub" style="color:#ff8888;max-width:300px;text-align:center;line-height:1.6">' +
-        'Three.js failed to load from CDN.<br>Check your internet connection and try a hard-refresh (Ctrl+Shift+R).</div>';
+        'Three.js assets failed to initialise.<br>Try a hard-refresh (Ctrl+Shift+R / pull-to-refresh on mobile).</div>';
     }
   }, 8000);
 </script>
 <script type="importmap">
 {
   "imports": {
-    "three":         "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three":         "/static/vendor/three.module.min.js",
+    "three/addons/": "/static/vendor/jsm/"
   }
 }
 </script>
