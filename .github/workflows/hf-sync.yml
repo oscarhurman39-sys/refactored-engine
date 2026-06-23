@@ -1,0 +1,20 @@
+name: Sync to HuggingFace Space
+
+on:
+  push:
+    branches: ["claude/trading-backtest-harness-38lek2"]
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to HuggingFace
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          git remote add hf https://0scccccc:${HF_TOKEN}@huggingface.co/spaces/0scccccc/Botbase
+          git push hf HEAD:main --force
