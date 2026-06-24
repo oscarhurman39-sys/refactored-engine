@@ -49,10 +49,16 @@ their backtests/signals. Concretely:
 Final product = SAMS look & feel (characters + iso room + IDE shell) wired to the
 REAL backend (the parts DeepSeek got right), replacing the current ugly 2D blobs.
 
-## Decisions still open (cost-driving — confirm before building)
-1. **Character tech:** true 3D (Three.js via CDN) vs stylized 2D isometric canvas
-   vs pre-rendered sprite art. Drives ~all the effort.
-2. **Palette:** light SAMS theme vs the dark "money printer" green theme.
+## Decisions LOCKED (user, 2026-06-24)
+1. **Character tech: true 3D — Three.js via CDN** (no React build step). Real
+   isometric room with depth + soft shadows + glossy colored bots, closest to the
+   SAMS render.
+2. **Palette: light SAMS theme** (clean white IDE matching the reference image).
+
+## STATUS: ON HOLD — do NOT code yet.
+User wants to first find a better way to show exactly what they want (clearer
+reference — likely more images / video / a link to the AXIAL SAMS concept).
+Resume building only after that reference arrives.
 
 ## Build plan (once confirmed)
 1. Replace canvas blob `BotCharacter` entirely with SAMS-style agents in an
