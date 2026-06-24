@@ -27,8 +27,12 @@ from harness.data import generate_synthetic_ohlcv
 from harness.gate import honesty_gate
 from harness.real_data import load_ohlcv_csv
 from harness.realistic_data import generate_garch_ohlcv, generate_cointegrated_pair
+from harness.status import StatusStore, STATUS_IDLE
 
 app = Flask(__name__)
+
+# Per-strategy live status store (thread-safe in-memory).
+status_store = StatusStore()
 
 # Kick off the hourly news-research refresher (background daemon thread).
 research.start_scheduler()
@@ -175,7 +179,7 @@ def _bah(data: pd.DataFrame):
 # Bot registry
 # ---------------------------------------------------------------------------
 
-BOTS = {
+BOTS: dict = {
     "bot1": {
         "name": "SMA Trend",
         "full": "SMA Crossover 50/200",
@@ -231,6 +235,11 @@ BOTS = {
         "sweep_fn": None,
     },
 }
+
+# Initialise status store slots for every registered bot.
+for _bid, _bdef in BOTS.items():
+    status_store.init_bot(_bid, _bdef["name"])
+
 
 # ---------------------------------------------------------------------------
 # Routes
@@ -354,6 +363,31 @@ def api_bots():
     ])
 
 
+@app.route("/api/status")
+def api_status():
+    """Live status snapshot for all bots.  Polled by the PWA dashboard.
+
+    Returns a dict keyed by bot_id.  Each entry contains:
+        status       idle | running | done | error
+        position     last signal value (-1 / 0 / 1)
+        equity       {dates: [...], values: [...]}  (~50 points)
+        last_trades  last 5 trades [{entry_date, exit_date, position, pnl}]
+        metrics      {pnl_pct, sharpe, cagr, max_drawdown, num_trades, win_rate}
+        verdict      promising | noise | cost-fragile | insufficient-sample | ""
+        gates        {g1, g2, g3, g4}
+        source       data source key
+        error        error message if status==error
+        updated_at   unix timestamp of last write
+    """
+    bot_id = request.args.get("bot_id")
+    if bot_id:
+        entry = status_store.get_one(bot_id)
+        if entry is None:
+            return jsonify({"error": f"Unknown bot_id '{bot_id}'"}), 404
+        return jsonify(entry)
+    return jsonify(status_store.get_all())
+
+
 @app.route("/api/run/<bot_id>", methods=["POST"])
 def api_run(bot_id: str):
     if bot_id not in BOTS:
@@ -364,16 +398,36 @@ def api_run(bot_id: str):
         return jsonify({"error": f"Unknown source '{source}'"}), 400
     bot = BOTS[bot_id]
 
+    status_store.set_running(bot_id)
+
     # ── Bot 6 — pairs (uses its own data) ───────────────────────────
     if bot_id == "bot6":
-        pair_a, pair_b = generate_cointegrated_pair(n_days=2000, seed=99)
-        ra, rb, comb = bot6_pairs.run_pairs_backtest(
-            pair_a, pair_b, cost_model=DEFAULT_COST
-        )
+        try:
+            pair_a, pair_b = generate_cointegrated_pair(n_days=2000, seed=99)
+            ra, rb, comb = bot6_pairs.run_pairs_backtest(
+                pair_a, pair_b, cost_model=DEFAULT_COST
+            )
+        except Exception as exc:
+            status_store.set_error(bot_id, str(exc))
+            return jsonify({"error": str(exc)}), 500
+
         eq = (ra.daily_returns_net + rb.daily_returns_net) / 2
         equity = (1 + eq).cumprod() * 100_000
         step = max(1, len(equity) // 300)
         eq_s = equity.iloc[::step]
+
+        # Synthesise a lightweight result-like object for the status store.
+        # Bot 6 has two legs; we use leg A's trade log and combined metrics.
+        class _FakeResult:
+            metrics         = comb
+            positions       = ra.positions
+            equity          = equity
+            trades          = ra.trades
+            daily_returns_net = (ra.daily_returns_net + rb.daily_returns_net) / 2
+
+        status_store.set_done(bot_id, _FakeResult(), gate_report=None,
+                              source="cointegrated-synthetic")
+
         return jsonify({
             "bot_id": bot_id, "source": "cointegrated-synthetic",
             "metrics": {
@@ -400,13 +454,20 @@ def api_run(bot_id: str):
     except Exception as exc:
         msg = ("Live gold data unavailable (Yahoo Finance unreachable). "
                "Try 'GLD Daily (CSV)' instead.") if source == "gld_live" else str(exc)
+        status_store.set_error(bot_id, msg)
         return jsonify({"error": msg}), 502
 
-    bah_res = _bah(data)
-    bm = bah_res.metrics
+    try:
+        bah_res = _bah(data)
+        bm = bah_res.metrics
 
-    result = Backtest(data, bot["fn"], cost_model=DEFAULT_COST, label=bot["full"]).run()
-    rep = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST)
+        result = Backtest(data, bot["fn"], cost_model=DEFAULT_COST, label=bot["full"]).run()
+        rep = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST)
+    except Exception as exc:
+        status_store.set_error(bot_id, str(exc))
+        return jsonify({"error": str(exc)}), 500
+
+    status_store.set_done(bot_id, result, gate_report=rep, source=source)
 
     equity = result.equity
     step = max(1, len(equity) // 300)

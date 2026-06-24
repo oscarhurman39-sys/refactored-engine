@@ -11,6 +11,7 @@ from .metrics import compute_metrics, print_metrics
 from .splitter import train_test_split, WalkForwardSplitter
 from .engine import Backtest, BacktestResult
 from .gate import honesty_gate, print_gate_report, GateReport, expected_max_sharpe
+from .status import StatusStore, STATUS_IDLE, STATUS_RUNNING, STATUS_DONE, STATUS_ERROR
 
 __all__ = [
     "load_ohlcv",
@@ -36,4 +37,9 @@ __all__ = [
     "print_gate_report",
     "GateReport",
     "expected_max_sharpe",
+    "StatusStore",
+    "STATUS_IDLE",
+    "STATUS_RUNNING",
+    "STATUS_DONE",
+    "STATUS_ERROR",
 ]
