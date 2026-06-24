@@ -3,831 +3,884 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Refactored Engine – Trading Backtest Harness</title>
+  <title>Refactored Engine</title>
   <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0a0f1a; color: #e0e6ed; overflow: hidden;
-      height: 100vh; width: 100vw;
+      background: #080d17; color: #e0e6ed; overflow: hidden; height: 100vh;
     }
+
+    /* === CANVAS BACKGROUND === */
     canvas#c {
-      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-      z-index: 0;
+      position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0;
       touch-action: manipulation;
     }
+
+    /* === TOP BAR === */
     #topbar {
-      position: fixed; top:0; left:0; right:0; height: 48px;
-      background: rgba(10,15,26,0.92); backdrop-filter: blur(12px);
-      display: flex; align-items: center; padding: 0 16px;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-      z-index: 100;
+      position: fixed; top: 0; left: 0; right: 0; height: 48px;
+      background: rgba(8,13,23,0.95); backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+      display: flex; align-items: stretch; z-index: 200;
     }
-    #topbar .title { font-weight: 600; font-size: 18px; margin-right: auto; }
-    #topbar button {
-      background: none; border: 1px solid rgba(255,255,255,0.15);
-      color: #e0e6ed; padding: 6px 12px; border-radius: 6px;
-      cursor: pointer; font-size: 14px; margin-left: 8px;
+    .tb-brand {
+      display: flex; align-items: center; padding: 0 18px;
+      font-size: 15px; font-weight: 700; letter-spacing: 0.04em;
+      border-right: 1px solid rgba(255,255,255,0.07); white-space: nowrap;
+      color: #f1f5f9; min-width: 130px; flex-shrink: 0;
     }
-    #topbar button:hover { background: rgba(255,255,255,0.05); }
-    #balance { font-weight: 600; color: #4ade80; margin-left: 16px; }
-    #badges { display: flex; gap: 6px; margin-left: 16px; }
-    .bdg {
-      width: 14px; height: 14px; border-radius: 50%;
-      border: 2px solid rgba(255,255,255,0.3);
-      background: #1e293b;
-      cursor: pointer;
+    #ticker-row {
+      flex: 1; display: flex; align-items: stretch; overflow: hidden; min-width: 0;
     }
-    #sidebar {
-      position: fixed; top:48px; left:0; bottom:0; width: 260px;
-      background: rgba(18,25,40,0.94); backdrop-filter: blur(10px);
+    .tc {
+      display: flex; align-items: center; gap: 5px; padding: 0 12px;
+      border-right: 1px solid rgba(255,255,255,0.05); white-space: nowrap; flex-shrink: 0;
+    }
+    .tc .sym { color: #475569; font-weight: 700; font-size: 10px; letter-spacing: 0.05em; }
+    .tc .price { color: #cbd5e1; font-family: monospace; font-size: 12px; }
+    .tc .chg { font-size: 10px; font-weight: 600; }
+    .chg.up { color: #4ade80; } .chg.dn { color: #f87171; } .chg.flat { color: #475569; }
+    .tb-right {
+      display: flex; align-items: center; gap: 10px; padding: 0 14px;
+      border-left: 1px solid rgba(255,255,255,0.07); flex-shrink: 0;
+    }
+    #clock { font-size: 11px; color: #334155; font-family: monospace; }
+    #conn-dot { font-size: 13px; color: #334155; transition: color 0.4s; }
+    #mob-toggle {
+      display: none; align-items: center; padding: 0 14px; background: none;
+      border: none; border-left: 1px solid rgba(255,255,255,0.07);
+      color: #64748b; font-size: 18px; cursor: pointer;
+    }
+
+    /* === LEFT CONTROL PANEL === */
+    #ctrl {
+      position: fixed; top: 48px; left: 0; bottom: 40px; width: 286px;
+      background: rgba(6,11,22,0.96); backdrop-filter: blur(16px);
       border-right: 1px solid rgba(255,255,255,0.06);
-      transform: translateX(-100%); transition: transform 0.25s ease;
-      z-index: 99; overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; z-index: 150; overflow: hidden;
     }
-    #sidebar.open { transform: translateX(0); }
-    #sidebar h3 { font-size: 16px; margin-bottom: 12px; color: #94a3b8; }
-    .sidebar-row {
-      padding: 10px 12px; border-radius: 8px; cursor: pointer;
-      background: rgba(255,255,255,0.03); margin-bottom: 8px;
-      display: flex; align-items: center; gap: 10px;
-      font-size: 14px; transition: background 0.15s;
+    .ctrl-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.05);
+      flex-shrink: 0;
     }
-    .sidebar-row:hover { background: rgba(255,255,255,0.08); }
-    .sidebar-row .bot-indicator {
-      width: 10px; height: 10px; border-radius: 50%; background: #4ade80;
+    .ctrl-lbl { font-size: 9px; font-weight: 700; color: #334155; letter-spacing: 0.12em; text-transform: uppercase; }
+    #btn-run-all {
+      background: rgba(29,78,216,0.55); border: 1px solid rgba(59,130,246,0.35);
+      color: #bfdbfe; padding: 4px 11px; border-radius: 6px;
+      font-size: 11px; font-weight: 600; cursor: pointer; transition: background 0.15s;
     }
-    .sidebar-row .bot-indicator.off { background: #f87171; }
-    #main {
-      position: absolute; top:48px; left:0; right:0; bottom:0;
-      display: flex; flex-direction: column; overflow: hidden;
-      padding: 16px; transition: margin-left 0.25s ease;
-      z-index: 5; pointer-events: none;
+    #btn-run-all:hover { background: rgba(29,78,216,0.85); color: #fff; }
+
+    #bot-list { flex: 1; overflow-y: auto; padding: 6px; }
+    #bot-list::-webkit-scrollbar { width: 2px; }
+    #bot-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.07); border-radius: 2px; }
+
+    /* === BOT CARDS === */
+    .bc {
+      border-radius: 10px; background: rgba(12,18,36,0.8);
+      border: 1px solid rgba(255,255,255,0.06); margin-bottom: 5px;
+      overflow: hidden; cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
     }
-    #main .panel { pointer-events: auto; }
-    .sidebar-open #main { margin-left: 260px; }
-    .panel {
-      background: rgba(18,25,40,0.85); backdrop-filter: blur(12px);
-      border: 1px solid rgba(255,255,255,0.06); border-radius: 12px;
-      padding: 16px; margin-bottom: 12px; overflow-y: auto;
+    .bc:hover { border-color: rgba(255,255,255,0.13); background: rgba(18,28,52,0.9); }
+    .bc.selected { border-color: var(--col); }
+
+    .bc-top { display: flex; align-items: center; gap: 7px; padding: 8px 9px 2px; }
+    .bc-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .bc-name { font-size: 12px; font-weight: 600; flex: 1; color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bc-badge {
+      font-size: 9px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.04em; padding: 2px 6px; border-radius: 5px; white-space: nowrap; flex-shrink: 0;
     }
-    #market-panel { flex: 1; }
-    #research-panel { flex: 0 0 300px; }
-    #researchDrawer {
-      position: fixed; top:48px; right:-400px; width: 380px; bottom:0;
-      background: rgba(18,25,40,0.96); backdrop-filter: blur(16px);
-      border-left: 1px solid rgba(255,255,255,0.08);
-      transition: right 0.3s ease; z-index: 101;
-      padding: 20px; overflow-y: auto;
+    .bc-badge.idle    { background: rgba(51,65,85,0.3);  color: #334155; }
+    .bc-badge.running { background: rgba(56,189,248,0.15); color: #38bdf8; animation: pls 1.2s ease-in-out infinite; }
+    .bc-badge.done    { background: rgba(74,222,128,0.12); color: #4ade80; }
+    .bc-badge.error   { background: rgba(248,113,113,0.12);color: #f87171; }
+    @keyframes pls { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+    .bc-run {
+      width: 22px; height: 22px; border-radius: 5px; flex-shrink: 0;
+      background: rgba(255,255,255,0.04); border: none; color: #334155;
+      font-size: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s;
     }
-    #researchDrawer.open { right:0; }
-    #researchDrawer h2 { margin-bottom: 16px; }
-    #researchDrawer .close-btn {
-      position: absolute; top:12px; right:16px; background: none; border: none;
-      color: #e0e6ed; font-size: 24px; cursor: pointer;
+    .bc-run:hover { background: rgba(29,78,216,0.5); color: #93c5fd; }
+
+    .bc-sub {
+      font-size: 9px; color: #1e293b; padding: 0 9px 4px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
+    .bc-cagr {
+      font-size: 11px; font-weight: 700; font-family: monospace;
+      padding: 0 9px 3px; display: none;
+    }
+    .bc-spark { padding: 0 9px 6px; height: 26px; overflow: hidden; }
+    .bc-spark svg { display: block; width: 100%; height: 22px; }
+
+    /* Expanded section */
+    .bc-detail {
+      border-top: 1px solid rgba(255,255,255,0.04);
+      padding: 8px; display: none; background: rgba(5,9,20,0.6);
+    }
+    .bc.expanded .bc-detail { display: block; }
+    .bc-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 7px; }
+    .bc-metric { background: rgba(255,255,255,0.03); border-radius: 6px; padding: 5px 7px; }
+    .bc-metric .mk { font-size: 8px; color: #334155; text-transform: uppercase; letter-spacing: 0.06em; display: block; margin-bottom: 1px; }
+    .bc-metric .mv { font-size: 13px; font-weight: 700; font-family: monospace; color: #e2e8f0; }
+    .bc-eq { width: 100%; height: 76px; border-radius: 6px; display: block; margin-bottom: 6px; background: #040710; }
+    .bc-verdict { font-size: 10px; margin-bottom: 4px; color: #475569; }
+    .bc-gates { font-size: 9px; color: #1e293b; margin-bottom: 7px; }
+    .bc-gp { color: #4ade80; } .bc-gf { color: #f87171; }
+    .bc-actions { display: flex; gap: 5px; }
+    .bc-btn {
+      flex: 1; padding: 5px 4px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.07);
+      background: rgba(255,255,255,0.03); color: #64748b; font-size: 10px;
+      cursor: pointer; text-align: center; transition: all 0.15s;
+    }
+    .bc-btn:hover { background: rgba(255,255,255,0.08); color: #e0e6ed; }
+    .bc-btn.primary { background: rgba(29,78,216,0.35); border-color: rgba(59,130,246,0.3); color: #93c5fd; }
+    .bc-btn.primary:hover { background: rgba(29,78,216,0.7); color: #fff; }
+
+    /* === SCOUT SECTION === */
+    #scout-section { padding: 5px 6px 6px; border-top: 1px solid rgba(255,255,255,0.04); flex-shrink: 0; }
+    .sc-card {
+      border-radius: 10px; background: rgba(255,204,0,0.04);
+      border: 1px solid rgba(255,204,0,0.15); padding: 8px 11px;
+      cursor: pointer; transition: border-color 0.2s;
+    }
+    .sc-card:hover { border-color: rgba(255,204,0,0.35); }
+    .sc-top { display: flex; align-items: center; gap: 7px; }
+    .sc-dot { width: 7px; height: 7px; border-radius: 50%; background: #ffcc00; flex-shrink: 0; }
+    .sc-name { font-size: 12px; font-weight: 700; flex: 1; }
+    .sc-lbl { font-size: 11px; font-weight: 700; font-family: monospace; }
+    .sc-sub { font-size: 9px; color: #334155; margin-top: 3px; }
+
+    /* === RESEARCH DRAWER === */
+    #research-drawer {
+      position: fixed; top: 48px; right: -420px; width: 400px; bottom: 40px;
+      background: rgba(6,11,22,0.98); backdrop-filter: blur(20px);
+      border-left: 1px solid rgba(255,255,255,0.07);
+      transition: right 0.3s cubic-bezier(0.4,0,0.2,1); z-index: 300;
+      overflow-y: auto;
+    }
+    #research-drawer.open { right: 0; }
+    .rd-head {
+      position: sticky; top: 0; background: rgba(6,11,22,0.98);
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      padding: 14px 18px; display: flex; align-items: center; gap: 10px;
+    }
+    .rd-head h2 { flex: 1; font-size: 15px; font-weight: 700; }
+    #close-rd { background: none; border: none; color: #334155; font-size: 20px; cursor: pointer; transition: color 0.15s; }
+    #close-rd:hover { color: #e0e6ed; }
+    #rd-body { padding: 14px 18px; }
+    .rd-bias-lbl { font-size: 22px; font-weight: 800; margin-bottom: 5px; }
+    .rd-bias-track { background: rgba(255,255,255,0.05); border-radius: 4px; height: 5px; margin-bottom: 5px; }
+    .rd-bias-bar { height: 5px; border-radius: 4px; transition: width 0.6s; }
+    .rd-bias-meta { font-size: 11px; color: #334155; margin-bottom: 14px; }
+    .rd-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+    .rd-cat { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 7px 10px; }
+    .rd-cat-n { font-size: 9px; color: #334155; text-transform: uppercase; letter-spacing: 0.07em; display: block; margin-bottom: 2px; }
+    .rd-cat-s { font-size: 14px; font-weight: 700; font-family: monospace; }
+    .rd-hl-title { font-size: 9px; color: #334155; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+    .hl { padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .hl-t { font-size: 11px; line-height: 1.45; color: #94a3b8; }
+    .hl-m { font-size: 9px; margin-top: 2px; }
+    .rd-disc { font-size: 9px; color: #1e293b; margin-top: 12px; line-height: 1.5; }
+
+    /* === LOG BAR === */
+    #logbar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 40px;
+      background: rgba(6,11,22,0.97); border-top: 1px solid rgba(255,255,255,0.04);
+      display: flex; align-items: center; padding: 0 14px; gap: 8px;
+      font-size: 11px; z-index: 200;
+    }
+    #log-msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #334155; }
+    #log-time { font-family: monospace; font-size: 10px; color: #1e293b; flex-shrink: 0; }
+    #conn-status { font-size: 13px; flex-shrink: 0; color: #334155; transition: color 0.4s; }
+
+    /* === MISC === */
     #toast {
-      position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
-      background: rgba(30,41,59,0.95); backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.1); border-radius: 24px;
-      padding: 10px 24px; z-index: 200; opacity: 0; pointer-events: none;
-      transition: opacity 0.3s; white-space: nowrap;
+      position: fixed; bottom: 52px; left: calc(286px + (100% - 286px) / 2); transform: translateX(-50%);
+      background: rgba(12,18,36,0.97); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 20px; padding: 7px 18px; z-index: 700;
+      opacity: 0; pointer-events: none; transition: opacity 0.3s; font-size: 12px; white-space: nowrap;
     }
     #toast.show { opacity: 1; }
-    #rain {
-      position: fixed; top:0; left:0; width:100%; height:100%;
-      pointer-events: none; z-index: 300;
-    }
-    .raindrop {
-      position: absolute; font-size: 24px; animation: fall linear forwards;
-      opacity: 0.8;
-    }
-    @keyframes fall { 0% { transform: translateY(-10vh); } 100% { transform: translateY(110vh); } }
-    #mobbar {
-      display: none; position: fixed; bottom:0; left:0; right:0; height: 56px;
-      background: rgba(18,25,40,0.95); border-top: 1px solid rgba(255,255,255,0.08);
-      justify-content: space-around; align-items: center; z-index: 100;
-    }
-    #mobbar button { background: none; border: none; color: #e0e6ed; font-size: 16px; padding: 8px; }
-    #logbar {
-      position: fixed; bottom:0; left:0; right:0; height: 40px;
-      background: rgba(10,15,26,0.9); border-top: 1px solid rgba(255,255,255,0.06);
-      display: flex; align-items: center; padding: 0 16px;
-      font-size: 13px; color: #94a3b8; z-index: 99;
-    }
-    #connection-status { margin-left: 8px; font-weight: bold; font-size: 12px; }
+    #rain { position: fixed; inset: 0; pointer-events: none; z-index: 600; }
+    .raindrop { position: absolute; font-size: 18px; animation: fall linear forwards; opacity: 0.8; }
+    @keyframes fall { 0%{transform:translateY(-8vh)} 100%{transform:translateY(108vh)} }
     #btn-back {
-      display: none; position: fixed; top: 56px; left: 16px;
-      background: rgba(30,41,59,0.9); color: #e0e6ed;
-      border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;
-      padding: 8px 14px; font-size: 16px; cursor: pointer; z-index: 250;
+      display: none; position: fixed; top: 56px; left: 294px;
+      background: rgba(12,18,36,0.92); color: #64748b;
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 8px;
+      padding: 5px 11px; font-size: 11px; cursor: pointer; z-index: 260;
     }
-    @media (max-width: 768px) {
-      #sidebar { width: 100%; }
-      #main { padding: 8px; }
-      #mobbar { display: flex; }
-      #logbar { bottom: 56px; }
-    }
+    #btn-back:hover { color: #e0e6ed; border-color: rgba(255,255,255,0.2); }
     .hovering { cursor: pointer; }
+
+    /* Loading screen */
+    #loading {
+      position: fixed; inset: 0; background: #080d17;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 10px; z-index: 9999;
+      transition: opacity 0.5s;
+    }
+    .ld-icon { font-size: 36px; }
+    .ld-txt { font-size: 13px; color: #334155; }
+
+    /* Mobile */
+    @media (max-width: 680px) {
+      #ctrl { left: -290px; transition: left 0.25s cubic-bezier(0.4,0,0.2,1); }
+      #ctrl.mob-open { left: 0; }
+      #mob-toggle { display: flex; }
+      .tc:nth-child(n+4) { display: none; }
+      #toast { left: 50%; }
+    }
   </style>
 </head>
 <body>
   <canvas id="c"></canvas>
 
-  <div id="topbar">
-    <span class="title">&#x26A1; Engine</span>
-    <button id="toggleSidebarBtn">&#x2630;</button>
-    <span id="balance">$10,000.00</span>
-    <div id="badges"></div>
-  </div>
-
-  <div id="sidebar">
-    <h3>Bots</h3>
-    <div id="sidebarRows"></div>
-  </div>
-
-  <div id="main">
-    <div class="panel" id="market-panel">
-      <h2>Market</h2>
-      <div id="marketContent">Loading...</div>
+  <!-- TOP BAR -->
+  <header id="topbar">
+    <div class="tb-brand">&#x26A1; Engine</div>
+    <div id="ticker-row"><!-- market tickers --></div>
+    <div class="tb-right">
+      <span id="clock"></span>
+      <span id="conn-dot">&#x25CF;</span>
     </div>
-    <div class="panel" id="research-panel">
-      <h2>Research</h2>
-      <div id="researchContent">Select a source...</div>
+    <button id="mob-toggle" aria-label="Menu">&#x2630;</button>
+  </header>
+
+  <!-- LEFT CONTROL PANEL -->
+  <aside id="ctrl">
+    <div class="ctrl-head">
+      <span class="ctrl-lbl">Strategies</span>
+      <button id="btn-run-all">&#x25B6; Run All</button>
     </div>
+    <div id="bot-list"></div>
+    <div id="scout-section"></div>
+  </aside>
+
+  <!-- RESEARCH DRAWER -->
+  <div id="research-drawer" role="dialog" aria-label="Research">
+    <div class="rd-head">
+      <h2>Scout Research</h2>
+      <button id="close-rd" aria-label="Close">&#x2715;</button>
+    </div>
+    <div id="rd-body"><p style="color:#1e293b;font-size:12px">Loading...</p></div>
   </div>
 
-  <div id="researchDrawer">
-    <button class="close-btn" id="closeResearchBtn">&#x2715;</button>
-    <div id="drawerContent"></div>
+  <!-- LOG BAR -->
+  <div id="logbar">
+    <span id="log-msg">System ready</span>
+    <span id="log-time"></span>
+    <span id="conn-status">&#x25CB;</span>
   </div>
 
-  <div id="toast"></div>
-  <div id="rain"></div>
-
-  <div id="mobbar">
-    <button id="mobSidebarBtn">&#x2630;</button>
-    <button id="mobRunAllBtn">&#x25B6; All</button>
-  </div>
-
-  <div id="logbar">Log: system ready <span id="connection-status"></span></div>
-
+  <!-- BACK BUTTON -->
   <button id="btn-back" onclick="zoomOut()">&#x2190; Back</button>
 
-  <div id="detailModal" style="display:none; position:fixed; top:10%; left:10%; right:10%; bottom:10%; background:rgba(18,25,40,0.98); z-index:250; border-radius:16px; padding:24px; overflow:auto;">
-    <button id="closeDetailBtn" style="position:absolute; top:16px; right:16px; background:none; border:none; color:#e0e6ed; font-size:24px;">&#x2715;</button>
-    <div id="detailContent"></div>
-    <canvas id="eqChart" width="400" height="200" style="border:1px solid #334155; border-radius:8px; margin-top:16px;"></canvas>
+  <!-- TOAST + RAIN + LOADING -->
+  <div id="toast"></div>
+  <div id="rain"></div>
+  <div id="loading">
+    <div class="ld-icon">&#x26A1;</div>
+    <div class="ld-txt">Loading engine...</div>
   </div>
 
   <script>
-    // ========== 2D CANVAS KITCHEN SCENE (improved) ==========
-    const canvas = document.getElementById('c');
-    const ctx2d = canvas.getContext('2d');
+  'use strict';
+  // ============================================================
+  //  CANVAS
+  // ============================================================
+  const canvas = document.getElementById('c');
+  const ctx2d  = canvas.getContext('2d');
+  const bgCanvas = document.createElement('canvas');
+  const bgCtx    = bgCanvas.getContext('2d');
 
-    // Off-screen canvas for static kitchen background (rendered once on resize)
-    const bgCanvas = document.createElement('canvas');
-    const bgCtx = bgCanvas.getContext('2d');
+  function resizeCanvas() {
+    canvas.width = innerWidth; canvas.height = innerHeight;
+    bgCanvas.width = canvas.width; bgCanvas.height = canvas.height;
+    drawKitchenBg(canvas.width, canvas.height);
+  }
+  window.addEventListener('resize', resizeCanvas);
 
-    function resizeCanvas() {
-      canvas.width = innerWidth;
-      canvas.height = innerHeight;
-      // Resize background canvas and redraw kitchen
-      bgCanvas.width = canvas.width;
-      bgCanvas.height = canvas.height;
-      drawKitchenBg(bgCanvas.width, bgCanvas.height);
+  // ============================================================
+  //  KITCHEN BACKGROUND
+  // ============================================================
+  function drawKitchenBg(W, H) {
+    const AH = H - 82, Y0 = 50;
+    // Wall gradient
+    const wg = bgCtx.createLinearGradient(0,Y0,0,Y0+AH*0.62);
+    wg.addColorStop(0,'#ede5d8'); wg.addColorStop(1,'#f5edd8');
+    bgCtx.fillStyle = wg; bgCtx.fillRect(0,Y0,W,AH*0.62);
+    // Floor gradient
+    const fg = bgCtx.createLinearGradient(0,Y0+AH*0.58,0,H-32);
+    fg.addColorStop(0,'#2a2d31'); fg.addColorStop(1,'#22252a');
+    bgCtx.fillStyle = fg; bgCtx.fillRect(0,Y0+AH*0.58,W,AH*0.42+32);
+    // Floor tiles
+    bgCtx.strokeStyle = 'rgba(0,0,0,0.25)'; bgCtx.lineWidth = 1;
+    const tw = Math.max(40,W/20), th = tw*0.6;
+    for(let x=0;x<W;x+=tw){bgCtx.beginPath();bgCtx.moveTo(x,Y0+AH*0.58);bgCtx.lineTo(x,H-32);bgCtx.stroke();}
+    for(let y=Y0+AH*0.58;y<H-32;y+=th){bgCtx.beginPath();bgCtx.moveTo(0,y);bgCtx.lineTo(W,y);bgCtx.stroke();}
+    // Counter top
+    const cY = Y0+AH*0.51;
+    bgCtx.fillStyle = '#b07038'; bgCtx.fillRect(W*0.15,cY,W*0.83,AH*0.065);
+    bgCtx.fillStyle = 'rgba(0,0,0,0.15)'; bgCtx.fillRect(W*0.15,cY+AH*0.065,W*0.83,2);
+    // Backsplash
+    bgCtx.fillStyle = '#f5f3ee'; bgCtx.fillRect(W*0.16,cY-AH*0.11,W*0.81,AH*0.11);
+    bgCtx.strokeStyle = '#ddd9d0'; bgCtx.lineWidth = 0.8;
+    for(let r=0;r<4;r++){bgCtx.beginPath();bgCtx.moveTo(W*0.16,cY-AH*0.11+r*(AH*0.028));bgCtx.lineTo(W*0.97,cY-AH*0.11+r*(AH*0.028));bgCtx.stroke();}
+    // Upper cabinets
+    bgCtx.fillStyle = '#c8903a'; bgCtx.fillRect(W*0.16,Y0+AH*0.16,W*0.81,AH*0.24);
+    bgCtx.strokeStyle = 'rgba(0,0,0,0.12)'; bgCtx.lineWidth = 1.5;
+    const cw = W*0.81/5;
+    for(let i=0;i<5;i++){bgCtx.beginPath();bgCtx.rect(W*0.16+i*cw+2,Y0+AH*0.17,cw-4,AH*0.22);bgCtx.stroke();}
+    bgCtx.fillStyle = 'rgba(180,220,255,0.22)';
+    for(let i=0;i<5;i++){bgCtx.fillRect(W*0.16+i*cw+6,Y0+AH*0.19,cw-12,AH*0.18);}
+    // A-frame timber
+    const bm = '#b07828';
+    bgCtx.fillStyle = bm;
+    bgCtx.fillRect(W*0.02,Y0,W*0.018,Y0+AH*0.62-Y0);
+    bgCtx.fillRect(W*0.13,Y0,W*0.018,Y0+AH*0.62-Y0);
+    [AH*0.18,AH*0.38,AH*0.55].forEach(dy=>{bgCtx.fillRect(W*0.02,Y0+dy,W*0.17,AH*0.018);});
+    bgCtx.strokeStyle = bm; bgCtx.lineWidth = Math.max(4,W*0.01);
+    bgCtx.beginPath(); bgCtx.moveTo(W*0.02,Y0+AH*0.18); bgCtx.lineTo(W*0.148,Y0+AH*0.38); bgCtx.stroke();
+    bgCtx.beginPath(); bgCtx.moveTo(W*0.148,Y0+AH*0.18); bgCtx.lineTo(W*0.02,Y0+AH*0.38); bgCtx.stroke();
+    // Pendant lights (positioned over bot spots)
+    [0.44,0.63,0.84].forEach(fx => {
+      const lx=W*fx, ly=Y0+AH*0.54;
+      bgCtx.strokeStyle='#303030'; bgCtx.lineWidth=2;
+      bgCtx.beginPath(); bgCtx.moveTo(lx,Y0+AH*0.20); bgCtx.lineTo(lx,ly); bgCtx.stroke();
+      bgCtx.fillStyle='#c4a060'; bgCtx.beginPath();
+      bgCtx.moveTo(lx-W*0.025,ly); bgCtx.lineTo(lx+W*0.025,ly); bgCtx.lineTo(lx+W*0.015,ly+AH*0.035); bgCtx.lineTo(lx-W*0.015,ly+AH*0.035); bgCtx.closePath(); bgCtx.fill();
+      const gw=bgCtx.createRadialGradient(lx,ly,0,lx,ly,W*0.065);
+      gw.addColorStop(0,'rgba(255,220,100,0.2)'); gw.addColorStop(1,'rgba(255,220,100,0)');
+      bgCtx.fillStyle=gw; bgCtx.beginPath(); bgCtx.arc(lx,ly,W*0.065,0,Math.PI*2); bgCtx.fill();
+    });
+    // Kitchen island
+    const iY = Y0+AH*0.67;
+    bgCtx.fillStyle='#c8903a'; bgCtx.fillRect(W*0.25,iY,W*0.50,AH*0.065);
+    bgCtx.fillStyle='#b07038'; bgCtx.fillRect(W*0.245,iY-AH*0.01,W*0.51,AH*0.012);
+    bgCtx.textAlign='center';
+    bgCtx.font=`${Math.max(7,W*0.008)}px "Courier New",monospace`;
+    bgCtx.fillStyle='rgba(190,155,100,0.6)';
+    bgCtx.fillText('KITCHEN ISLAND',W*0.50,iY+AH*0.048);
+  }
+
+  // ============================================================
+  //  DRAWING HELPERS
+  // ============================================================
+  function _rrect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();}
+  function _sparkline(ctx,vals,x,y,w,h,color){if(vals.length<2)return;const mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;ctx.save();ctx.beginPath();vals.forEach((v,i)=>{const px=x+(i/(vals.length-1))*w,py=y+h-((v-mn)/rng)*h;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h);ctx.closePath();ctx.fillStyle=color+'20';ctx.fill();ctx.restore();}
+
+  // ============================================================
+  //  BOT CHARACTER CLASS
+  // ============================================================
+  class BotCharacter {
+    constructor(id, bot, rx, ry) {
+      this.id=id; this.bot=bot; this.rx=rx; this.ry=ry;
+      this.breathP=Math.random()*Math.PI*2; this.swayP=Math.random()*Math.PI*2;
+      this.blinkT=2+Math.random()*3; this.blinking=false; this.blinkProg=0;
+      this.wanderDX=0; this.waitT=0;
+      this.jumpY=0; this.shakeX=0; this.flashA=0;
+      this.equityValues=[]; this.statusState='idle'; this.cagrText=''; this.lastBounds=null;
     }
-    window.addEventListener('resize', resizeCanvas);
-
-    // ---------- Drawing helpers (unchanged) ----------
-    function _rrect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();}
-    function _sparkline(ctx,vals,x,y,w,h,color){if(vals.length<2)return;const mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;ctx.save();ctx.beginPath();vals.forEach((v,i)=>{const px=x+(i/(vals.length-1))*w,py=y+h-((v-mn)/rng)*h;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h);ctx.closePath();ctx.fillStyle=color+'20';ctx.fill();ctx.restore();}
-
-    // ---------- Kitchen background drawn once onto bgCanvas ----------
-    function drawKitchenBg(W, H) {
-      const AH=H-82, Y0=50;
-      const wg=bgCtx.createLinearGradient(0,Y0,0,Y0+AH*0.62);
-      wg.addColorStop(0,'#ede5d8'); wg.addColorStop(1,'#f5edd8');
-      bgCtx.fillStyle=wg; bgCtx.fillRect(0,Y0,W,AH*0.62);
-      const fg=bgCtx.createLinearGradient(0,Y0+AH*0.58,0,H-32);
-      fg.addColorStop(0,'#2a2d31'); fg.addColorStop(1,'#22252a');
-      bgCtx.fillStyle=fg; bgCtx.fillRect(0,Y0+AH*0.58,W,AH*0.42+32);
-      bgCtx.strokeStyle='rgba(0,0,0,0.25)'; bgCtx.lineWidth=1;
-      const tw=Math.max(40,W/20), th=tw*0.6;
-      for(let x=0;x<W;x+=tw){bgCtx.beginPath();bgCtx.moveTo(x,Y0+AH*0.58);bgCtx.lineTo(x,H-32);bgCtx.stroke();}
-      for(let y=Y0+AH*0.58;y<H-32;y+=th){bgCtx.beginPath();bgCtx.moveTo(0,y);bgCtx.lineTo(W,y);bgCtx.stroke();}
-      const cY=Y0+AH*0.51;
-      bgCtx.fillStyle='#b07038'; bgCtx.fillRect(W*0.15,cY,W*0.83,AH*0.065);
-      bgCtx.fillStyle='rgba(0,0,0,0.15)'; bgCtx.fillRect(W*0.15,cY+AH*0.065,W*0.83,2);
-      bgCtx.fillStyle='#f5f3ee'; bgCtx.fillRect(W*0.16,cY-AH*0.11,W*0.81,AH*0.11);
-      bgCtx.strokeStyle='#ddd9d0'; bgCtx.lineWidth=0.8;
-      for(let r=0;r<4;r++){bgCtx.beginPath();bgCtx.moveTo(W*0.16,cY-AH*0.11+r*(AH*0.028));bgCtx.lineTo(W*0.97,cY-AH*0.11+r*(AH*0.028));bgCtx.stroke();}
-      bgCtx.fillStyle='#c8903a';
-      bgCtx.fillRect(W*0.16,Y0+AH*0.16,W*0.81,AH*0.24);
-      bgCtx.strokeStyle='rgba(0,0,0,0.12)'; bgCtx.lineWidth=1.5;
-      const cw=W*0.81/5;
-      for(let i=0;i<5;i++){bgCtx.beginPath();bgCtx.rect(W*0.16+i*cw+2,Y0+AH*0.17,cw-4,AH*0.22);bgCtx.stroke();}
-      bgCtx.fillStyle='rgba(180,220,255,0.25)';
-      for(let i=0;i<5;i++){bgCtx.fillRect(W*0.16+i*cw+6,Y0+AH*0.19,cw-12,AH*0.18);}
-      const bm='#b07828';
-      const afw=W*0.17, afY1=Y0, afY2=Y0+AH*0.62;
-      bgCtx.fillStyle=bm;
-      bgCtx.fillRect(W*0.02,afY1,W*0.018,afY2-afY1);
-      bgCtx.fillRect(W*0.13,afY1,W*0.018,afY2-afY1);
-      [AH*0.18,AH*0.38,AH*0.55].forEach(dy=>{bgCtx.fillRect(W*0.02,Y0+dy,afw,AH*0.018);});
-      bgCtx.strokeStyle=bm; bgCtx.lineWidth=Math.max(4,W*0.01);
-      bgCtx.beginPath(); bgCtx.moveTo(W*0.02,Y0+AH*0.18); bgCtx.lineTo(W*0.148,Y0+AH*0.38); bgCtx.stroke();
-      bgCtx.beginPath(); bgCtx.moveTo(W*0.148,Y0+AH*0.18); bgCtx.lineTo(W*0.02,Y0+AH*0.38); bgCtx.stroke();
-      [0.32,0.50,0.68].forEach(fx=>{
-        const lx=W*fx, ly=Y0+AH*0.54;
-        bgCtx.strokeStyle='#303030'; bgCtx.lineWidth=2;
-        bgCtx.beginPath(); bgCtx.moveTo(lx,Y0+AH*0.20); bgCtx.lineTo(lx,ly); bgCtx.stroke();
-        bgCtx.fillStyle='#c4a060'; bgCtx.beginPath();
-        bgCtx.moveTo(lx-W*0.025,ly); bgCtx.lineTo(lx+W*0.025,ly); bgCtx.lineTo(lx+W*0.015,ly+AH*0.035); bgCtx.lineTo(lx-W*0.015,ly+AH*0.035); bgCtx.closePath(); bgCtx.fill();
-        const gw=bgCtx.createRadialGradient(lx,ly,0,lx,ly,W*0.06);
-        gw.addColorStop(0,'rgba(255,220,100,0.18)'); gw.addColorStop(1,'rgba(255,220,100,0)');
-        bgCtx.fillStyle=gw; bgCtx.beginPath(); bgCtx.arc(lx,ly,W*0.06,0,Math.PI*2); bgCtx.fill();
+    homeX(W){return W*this.rx;}
+    homeY(H){return 50+(H-82)*this.ry;}
+    update(dt,t,W,H){
+      this.breathP+=dt*1.2; this.swayP+=dt*0.8; this.blinkT-=dt;
+      if(this.blinkT<=0&&!this.blinking){this.blinking=true;this.blinkProg=0;}
+      if(this.blinking){this.blinkProg+=dt*8;if(this.blinkProg>=1){this.blinking=false;this.blinkT=2+Math.random()*4;}}
+      const s=this.statusState,hx=this.homeX(W),hy=this.homeY(H);
+      if(s==='idle'){
+        if(Math.abs(this.wanderDX)<2){this.waitT-=dt;if(this.waitT<=0){this.wanderDX=(Math.random()-0.5)*(W*0.05);this.waitT=1.5+Math.random()*4;}}
+        this._cx=hx+this.wanderDX+Math.sin(this.swayP)*3;
+        this._cy=hy+Math.sin(t*2.8+this.swayP)*2;this.jumpY=0;this.shakeX=0;
+      }else{
+        this.wanderDX*=0.9;this.waitT=0;
+        this._cx=hx+this.wanderDX*0.1;
+        this._cy=s==='done'?hy:hy+(s==='running'?Math.abs(Math.sin(t*6))*2:0);
+        this.jumpY=s==='done'?Math.abs(Math.sin(t*3.5))*14:0;
+        this.shakeX=s==='error'?(Math.random()-0.5)*5:0;
+      }
+      if(this.flashA>0)this.flashA=Math.max(0,this.flashA-0.012);
+    }
+    draw(ctx,t,W,H){
+      const R=Math.max(24,W/28),br=1+0.03*Math.sin(this.breathP);
+      const cx=(this._cx??this.homeX(W))+this.shakeX,cy=(this._cy??this.homeY(H))-this.jumpY,r=R*br;
+      ctx.save();
+      // Shadow
+      ctx.beginPath();ctx.ellipse(cx,cy+r*0.85,r*0.7,r*0.15,0,0,Math.PI*2);ctx.fillStyle='rgba(0,0,0,0.2)';ctx.fill();
+      // Body
+      ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fillStyle=this.bot.cssColor;ctx.fill();
+      const hl=ctx.createRadialGradient(cx-r*0.2,cy-r*0.25,0,cx,cy,r);
+      hl.addColorStop(0,'rgba(255,255,255,0.3)');hl.addColorStop(1,'rgba(255,255,255,0)');
+      ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fillStyle=hl;ctx.fill();
+      // Eyes
+      const eyeY=cy-r*0.1,eyeR=r*0.14,eyeSpx=r*0.34;
+      const bs=this.blinking?Math.max(0.04,Math.abs(Math.sin(this.blinkProg*Math.PI))):1;
+      [-1,1].forEach(s=>{
+        const ex=cx+s*eyeSpx;
+        ctx.beginPath();ctx.ellipse(ex,eyeY,eyeR,eyeR*bs,0,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+        ctx.beginPath();ctx.ellipse(ex+s*eyeR*0.12,eyeY,eyeR*0.5,eyeR*0.5*bs,0,0,Math.PI*2);ctx.fillStyle='#1a1c24';ctx.fill();
       });
-      const iY=Y0+AH*0.67;
-      bgCtx.fillStyle='#c8903a'; bgCtx.fillRect(W*0.22,iY,W*0.56,AH*0.065);
-      bgCtx.fillStyle='#b07038'; bgCtx.fillRect(W*0.215,iY-AH*0.01,W*0.57,AH*0.012);
-      bgCtx.strokeStyle='rgba(0,0,0,0.1)'; bgCtx.lineWidth=1;
-      const iw=W*0.56/3;
-      for(let i=1;i<3;i++){bgCtx.beginPath();bgCtx.moveTo(W*0.22+i*iw,iY);bgCtx.lineTo(W*0.22+i*iw,iY+AH*0.065);bgCtx.stroke();}
-      bgCtx.textAlign='center'; bgCtx.font=`${Math.max(8,W*0.009)}px "Courier New",monospace`;
-      bgCtx.fillStyle='rgba(190,155,100,0.7)';
-      bgCtx.fillText('KITCHEN ISLAND',W*0.50,iY+AH*0.048);
+      // Mouth
+      const my=cy+r*0.28;ctx.lineWidth=r*0.07;ctx.lineCap='round';
+      const status=this.statusState;
+      if(status==='done'){ctx.beginPath();ctx.arc(cx,my-r*0.04,r*0.22,0.12,Math.PI-0.12);ctx.strokeStyle='#1a1c24';ctx.stroke();}
+      else if(status==='error'){ctx.beginPath();ctx.arc(cx,my+r*0.08,r*0.22,Math.PI+0.12,-0.12);ctx.strokeStyle='#1a1c24';ctx.stroke();}
+      else{ctx.beginPath();ctx.moveTo(cx-r*0.14,my);ctx.lineTo(cx+r*0.14,my);ctx.strokeStyle='#1a1c24';ctx.stroke();}
+      // Belly screen
+      const bsW=r*1.5,bsH=r*0.72,bsX=cx-bsW/2,bsY=cy+r*0.32;
+      _rrect(ctx,bsX,bsY,bsW,bsH,r*0.1);
+      ctx.fillStyle='rgba(4,8,15,0.9)';ctx.fill();
+      ctx.strokeStyle=this.bot.cssColor+'70';ctx.lineWidth=1;ctx.stroke();
+      // LED
+      const lR=bsH*0.13,lX=bsX+lR*2.2,lY=bsY+lR*2.2;
+      const lc={idle:'#1a2a3a',running:'#1166ff',done:'#00bb44',error:'#ff2233'}[status]||'#1a2a3a';
+      ctx.beginPath();ctx.arc(lX,lY,lR,0,Math.PI*2);ctx.fillStyle=lc;ctx.fill();
+      if(status!=='idle'){ctx.beginPath();ctx.arc(lX,lY,lR*1.8,0,Math.PI*2);ctx.fillStyle=lc+'35';ctx.fill();}
+      // CAGR text on screen
+      ctx.textAlign='right';ctx.font=`bold ${Math.max(7,bsH*0.24)}px "Courier New",monospace`;
+      if(this.cagrText){ctx.fillStyle=this.cagrText.startsWith('-')?'#ff3355':'#00e676';ctx.fillText(this.cagrText,bsX+bsW-lR,bsY+bsH*0.38);}
+      else if(status==='running'){ctx.fillStyle='#4499ff';ctx.fillText('···',bsX+bsW-lR,bsY+bsH*0.38);}
+      // Mini equity sparkline on belly
+      if(this.equityValues.length>1){_sparkline(ctx,this.equityValues,bsX+lR*2,bsY+bsH*0.46,bsW-lR*4,bsH*0.44,this.bot.cssColor);}
+      // Running glow ring
+      if(status==='running'){ctx.beginPath();ctx.arc(cx,cy,r*1.15,0,Math.PI*2);ctx.strokeStyle=this.bot.cssColor;ctx.lineWidth=r*0.07;ctx.globalAlpha=0.18+0.12*Math.sin(t*4);ctx.stroke();ctx.globalAlpha=1;}
+      // Done sparkles
+      if(status==='done'&&this.flashA>0){ctx.globalAlpha=this.flashA;for(let i=0;i<6;i++){const a=(i/6)*Math.PI*2+t*1.5;ctx.beginPath();ctx.arc(cx+Math.cos(a)*r*1.35,cy+Math.sin(a)*r*1.35,r*0.1,0,Math.PI*2);ctx.fillStyle=this.bot.cssColor;ctx.fill();}ctx.globalAlpha=1;}
+      // Name label
+      const lblY=bsY+bsH+r*0.28;
+      ctx.textAlign='center';ctx.font=`bold ${Math.max(7,r*0.34)}px "Courier New",monospace`;ctx.fillStyle=this.bot.cssColor;ctx.fillText(this.bot.name,cx,lblY);
+      if(this.cagrText){ctx.font=`${Math.max(6,r*0.26)}px "Courier New",monospace`;ctx.fillStyle=this.cagrText.startsWith('-')?'#ff3355':'#00e676';ctx.fillText(this.cagrText+' CAGR',cx,lblY+r*0.34);}
+      else if(status==='running'){ctx.font=`${Math.max(6,r*0.26)}px "Courier New",monospace`;ctx.fillStyle='#4499ff';ctx.fillText('ANALYZING',cx,lblY+r*0.34);}
+      // Zoom ring
+      if(_zoomedBot===this.id){ctx.beginPath();ctx.arc(cx,cy,r*1.25,0,Math.PI*2);ctx.strokeStyle='rgba(255,255,255,0.3)';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.stroke();ctx.setLineDash([]);}
+      ctx.restore();
+      this.lastBounds={x:cx-r,y:cy-r,w:r*2,h:r*2+bsH+r*0.65};
     }
+    hitTest(px,py){
+      const b=this.lastBounds;
+      if(!b||b.x+b.w<0||b.y+b.h<0||b.x>canvas.width||b.y>canvas.height)return false;
+      return px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h;
+    }
+  }
 
-    // ---------- BotCharacter class (unchanged) ----------
-    class BotCharacter {
-      constructor(id, bot, rx, ry) {
-        this.id = id; this.bot = bot; this.rx = rx; this.ry = ry;
-        this.breathP = Math.random()*Math.PI*2; this.swayP = Math.random()*Math.PI*2;
-        this.blinkT = 2+Math.random()*3; this.blinking = false; this.blinkProg = 0;
-        this.wanderDX = 0; this.waitT = 0;
-        this.jumpY = 0; this.shakeX = 0; this.flashA = 0;
-        this.equityValues = []; this.statusState = 'idle';
-        this.cagrText = ''; this.lastBounds = null;
-      }
-      homeX(W) { return W * this.rx; }
-      homeY(H) { const AH = H-82; return 50 + AH * this.ry; }
-      update(dt, t, W, H) {
-        this.breathP += dt*1.2; this.swayP += dt*0.8; this.blinkT -= dt;
-        if (this.blinkT<=0 && !this.blinking) { this.blinking=true; this.blinkProg=0; }
-        if (this.blinking) { this.blinkProg+=dt*8; if(this.blinkProg>=1){this.blinking=false;this.blinkT=2+Math.random()*4;} }
-        const s=this.statusState, hx=this.homeX(W), hy=this.homeY(H);
-        if (s==='idle') {
-          if (Math.abs(this.wanderDX)<2) { this.waitT-=dt; if(this.waitT<=0){ this.wanderDX=(Math.random()-0.5)*(W*0.08); this.waitT=1.5+Math.random()*4; } }
-          this._cx = hx+this.wanderDX+Math.sin(this.swayP)*3;
-          this._cy = hy+Math.sin(t*2.8+this.swayP)*2; this.jumpY=0; this.shakeX=0;
-        } else {
-          this.wanderDX*=0.9; this.waitT=0;
-          this._cx = hx+this.wanderDX*0.1;
-          this._cy = s==='done' ? hy : hy+(s==='running'?Math.abs(Math.sin(t*6))*2:0);
-          this.jumpY = s==='done' ? Math.abs(Math.sin(t*3.5))*14 : 0;
-          this.shakeX = s==='error' ? (Math.random()-0.5)*5 : 0;
-        }
-        if (this.flashA>0) this.flashA=Math.max(0,this.flashA-0.012);
-      }
-      draw(ctx, t, W, H) {
-        const R=Math.max(28,W/22), br=1+0.03*Math.sin(this.breathP);
-        const cx=(this._cx??this.homeX(W))+this.shakeX, cy=(this._cy??this.homeY(H))-this.jumpY, r=R*br;
-        ctx.save();
-        ctx.beginPath(); ctx.ellipse(cx,cy+r*0.85,r*0.7,r*0.16,0,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0.18)'; ctx.fill();
-        ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle=this.bot.cssColor; ctx.fill();
-        const hl=ctx.createRadialGradient(cx-r*0.2,cy-r*0.25,0,cx,cy,r);
-        hl.addColorStop(0,'rgba(255,255,255,0.28)'); hl.addColorStop(1,'rgba(255,255,255,0)');
-        ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle=hl; ctx.fill();
-        const eyeY=cy-r*0.1, eyeR=r*0.14, eyeSpx=r*0.34;
-        const bs=this.blinking?Math.max(0.04,Math.abs(Math.sin(this.blinkProg*Math.PI))):1;
-        [-1,1].forEach(s=>{
-          const ex=cx+s*eyeSpx;
-          ctx.beginPath(); ctx.ellipse(ex,eyeY,eyeR,eyeR*bs,0,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
-          ctx.beginPath(); ctx.ellipse(ex+s*eyeR*0.12,eyeY,eyeR*0.5,eyeR*0.5*bs,0,0,Math.PI*2); ctx.fillStyle='#1a1c24'; ctx.fill();
-        });
-        const my=cy+r*0.28; ctx.lineWidth=r*0.07; ctx.lineCap='round';
-        const status=this.statusState;
-        if(status==='done'){ctx.beginPath();ctx.arc(cx,my-r*0.04,r*0.22,0.12,Math.PI-0.12);ctx.strokeStyle='#1a1c24';ctx.stroke();}
-        else if(status==='error'){ctx.beginPath();ctx.arc(cx,my+r*0.08,r*0.22,Math.PI+0.12,-0.12);ctx.strokeStyle='#1a1c24';ctx.stroke();}
-        else{ctx.beginPath();ctx.moveTo(cx-r*0.14,my);ctx.lineTo(cx+r*0.14,my);ctx.strokeStyle='#1a1c24';ctx.stroke();}
-        const bsW=r*1.5, bsH=r*0.72, bsX=cx-bsW/2, bsY=cy+r*0.32;
-        _rrect(ctx,bsX,bsY,bsW,bsH,r*0.1);
-        ctx.fillStyle='rgba(4,8,15,0.88)'; ctx.fill();
-        ctx.strokeStyle=this.bot.cssColor+'70'; ctx.lineWidth=1; ctx.stroke();
-        const lR=bsH*0.13, lX=bsX+lR*2.2, lY=bsY+lR*2.2;
-        const lc={idle:'#1a2a3a',running:'#1166ff',done:'#00bb44',error:'#ff2233'}[status]||'#1a2a3a';
-        ctx.beginPath(); ctx.arc(lX,lY,lR,0,Math.PI*2); ctx.fillStyle=lc; ctx.fill();
-        if(status!=='idle'){ctx.beginPath();ctx.arc(lX,lY,lR*1.8,0,Math.PI*2);ctx.fillStyle=lc+'35';ctx.fill();}
-        ctx.textAlign='right'; ctx.font=`bold ${Math.max(7,bsH*0.24)}px "Courier New",monospace`;
-        if(this.cagrText){ctx.fillStyle=this.cagrText.startsWith('-')?'#ff3355':'#00e676';ctx.fillText(this.cagrText,bsX+bsW-lR,bsY+bsH*0.38);}
-        else if(status==='running'){ctx.fillStyle='#4499ff';ctx.fillText('···',bsX+bsW-lR,bsY+bsH*0.38);}
-        if(this.equityValues.length>1){_sparkline(ctx,this.equityValues,bsX+lR*2,bsY+bsH*0.46,bsW-lR*4,bsH*0.44,this.bot.cssColor);}
-        if(status==='running'){ctx.beginPath();ctx.arc(cx,cy,r*1.15,0,Math.PI*2);ctx.strokeStyle=this.bot.cssColor;ctx.lineWidth=r*0.07;ctx.globalAlpha=0.18+0.12*Math.sin(t*4);ctx.stroke();ctx.globalAlpha=1;}
-        if(status==='done'&&this.flashA>0){ctx.globalAlpha=this.flashA;for(let i=0;i<6;i++){const a=(i/6)*Math.PI*2+t*1.5;ctx.beginPath();ctx.arc(cx+Math.cos(a)*r*1.35,cy+Math.sin(a)*r*1.35,r*0.1,0,Math.PI*2);ctx.fillStyle=this.bot.cssColor;ctx.fill();}ctx.globalAlpha=1;}
-        const lblY=bsY+bsH+r*0.3;
-        ctx.textAlign='center'; ctx.font=`bold ${Math.max(8,r*0.36)}px "Courier New",monospace`; ctx.fillStyle=this.bot.cssColor; ctx.fillText(this.bot.name,cx,lblY);
-        if(this.cagrText){ctx.font=`${Math.max(7,r*0.27)}px "Courier New",monospace`;ctx.fillStyle=this.cagrText.startsWith('-')?'#ff3355':'#00e676';ctx.fillText(this.cagrText+' CAGR',cx,lblY+r*0.36);}
-        else if(status==='running'){ctx.font=`${Math.max(7,r*0.27)}px "Courier New",monospace`;ctx.fillStyle='#4499ff';ctx.fillText('ANALYZING',cx,lblY+r*0.36);}
-        if(_zoomedBot===this.id){ctx.beginPath();ctx.arc(cx,cy,r*1.25,0,Math.PI*2);ctx.strokeStyle='rgba(255,255,255,0.35)';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.stroke();ctx.setLineDash([]);}
-        ctx.restore();
-        this.lastBounds = {x:cx-r,y:cy-r,w:r*2,h:r*2+bsH+r*0.7};
-      }
-      hitTest(cx, cy) {
-        const b = this.lastBounds;
-        if (!b) return false;
-        // Validate bounds within canvas
-        if (b.x + b.w < 0 || b.y + b.h < 0 || b.x > canvas.width || b.y > canvas.height) return false;
-        return cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h;
-      }
-    }
+  // ============================================================
+  //  GLOBAL STATE
+  // ============================================================
+  const BOTS = [
+    {id:'bot1',name:'SMA Trend', full:'SMA Crossover 50/200',           cssColor:'#4ade80',source:'gld_live'},
+    {id:'bot2',name:'RSI Rev',   full:'RSI Mean Reversion 14/30/50',    cssColor:'#f97316',source:'gld_live'},
+    {id:'bot3',name:'Breakout',  full:'Donchian Breakout 20d+ATR Stop', cssColor:'#a78bfa',source:'gld_live'},
+    {id:'bot4',name:'PEAD',      full:'Post-Earnings Drift 5d/5%',      cssColor:'#facc15',source:'garch'},
+    {id:'bot5',name:'VolTarget', full:'Volatility Targeting 10%/20d',   cssColor:'#38bdf8',source:'gld_live'},
+    {id:'bot6',name:'Stat Arb',  full:'Statistical Arbitrage (Pairs)',  cssColor:'#fb7185',source:'synthetic'},
+  ];
+  const SCOUT = {id:'scout',name:'SCOUT',cssColor:'#ffcc00'};
+  const STATUS = Object.fromEntries(BOTS.map(b=>[b.id,'idle']));
+  STATUS.scout = 'idle';
+  const botMetrics = {};
 
-    // ---------- Global state ----------
-    const BOTS = [
-      { id: 'bot1', name: 'SMA Trend',  full: 'SMA Crossover 50/200',           cssColor: '#4ade80', source: 'gld_live' },
-      { id: 'bot2', name: 'RSI Rev',    full: 'RSI Mean Reversion 14/30/50',    cssColor: '#f97316', source: 'gld_live' },
-      { id: 'bot3', name: 'Breakout',   full: 'Donchian Breakout 20d+ATR Stop', cssColor: '#a78bfa', source: 'gld_live' },
-      { id: 'bot4', name: 'PEAD',       full: 'Post-Earnings Drift 5d/5%',      cssColor: '#facc15', source: 'garch'    },
-      { id: 'bot5', name: 'VolTarget',  full: 'Volatility Targeting 10%/20d',   cssColor: '#38bdf8', source: 'gld_live' },
-      { id: 'bot6', name: 'Stat Arb',   full: 'Statistical Arbitrage (Pairs)',  cssColor: '#fb7185', source: 'synthetic'}
-    ];
-    const SCOUT_BOT = { id: 'scout', name: 'SCOUT', cssColor: '#ffcc00' };
-    const ST = { balance: 10000, trades: [], selectedBot: null };
-    const STATUS = Object.fromEntries(BOTS.map(b=>[b.id,'idle']));
-    STATUS.scout = 'idle';
-    const SOURCES = ['gld_live', 'garch', 'synthetic', 'gld'];
-    const botMetrics = {}; // latest full status data per bot
-    const store = { marketData: {}, research: {}, getBot(id) { return this[id] || {}; } };
-    const BOT_POS = {
-      bot1:{rx:0.26,ry:0.63}, bot2:{rx:0.50,ry:0.63}, bot3:{rx:0.74,ry:0.63},
-      bot4:{rx:0.32,ry:0.76}, bot5:{rx:0.50,ry:0.76}, bot6:{rx:0.68,ry:0.76},
-    };
-    const chars = {};
-    const scoutChar = new BotCharacter('scout', SCOUT_BOT, 0.09, 0.76);
+  // Bot positions shifted right (clear of 286px ctrl panel)
+  const BOT_POS = {
+    bot1:{rx:0.44,ry:0.60}, bot2:{rx:0.63,ry:0.60}, bot3:{rx:0.83,ry:0.60},
+    bot4:{rx:0.49,ry:0.76}, bot5:{rx:0.63,ry:0.76}, bot6:{rx:0.78,ry:0.76},
+  };
+  const chars = {};
+  const scoutChar = new BotCharacter('scout',SCOUT,0.36,0.76);
+  let _expandedBot = null;
+  let _zoomedBot   = null;
 
-    // ---------- Centralized bot data update ----------
-    function updateBotFromStatus(id, statusObj) {
-      const ch = chars[id] || (id === 'scout' ? scoutChar : null);
-      if (!ch) return;
-      botMetrics[id] = statusObj; // cache full data for detail modal
-      if (statusObj.equity?.values?.length) {
-        const v = statusObj.equity.values;
-        const step = Math.max(1, Math.floor(v.length / 20));
-        ch.equityValues = v.filter((_, i) => i % step === 0);
-      }
-      const cagr = statusObj.metrics?.cagr;
-      if (statusObj.status === 'done' && cagr != null) {
-        ch.cagrText = (cagr >= 0 ? '+' : '') + (cagr * 100).toFixed(1) + '%';
-      } else if (statusObj.status === 'idle') {
-        ch.cagrText = '';
-      } else if (statusObj.status === 'error') {
-        ch.cagrText = 'ERR';
-      }
-      if (statusObj.status) {
-        ch.statusState = statusObj.status;
-        STATUS[id] = statusObj.status;
-      }
-      updateSidebar();
+  // ============================================================
+  //  UTILITIES
+  // ============================================================
+  function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);}
+  function toast(msg){
+    const el=document.getElementById('toast');
+    el.textContent=msg;el.classList.add('show');
+    setTimeout(()=>el.classList.remove('show'),2800);
+  }
+  function setLog(msg){
+    document.getElementById('log-msg').textContent=msg;
+    document.getElementById('log-time').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  }
+  function moneyRain(){
+    const rain=document.getElementById('rain');
+    if(rain.childElementCount>=18)return;
+    const em=['\u{1F4B5}','\u{1F4B8}','\u{1F4B0}','\u{1FA99}'];
+    for(let i=0;i<Math.min(16,18-rain.childElementCount);i++){
+      const d=document.createElement('div');
+      d.className='raindrop';d.textContent=em[Math.floor(Math.random()*em.length)];
+      d.style.left=Math.random()*100+'%';d.style.animationDuration=(Math.random()*2+1.5)+'s';d.style.animationDelay=Math.random()*0.5+'s';
+      rain.appendChild(d);d.addEventListener('animationend',()=>d.remove());
     }
+  }
+  function miniSVG(vals,color){
+    if(!vals||vals.length<2)return '';
+    const W=240,H=20,mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;
+    const pts=vals.map((v,i)=>`${Math.round(i/(vals.length-1)*W)},${Math.round((1-(v-mn)/rng)*H)}`).join(' ');
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+  }
 
-    // ---------- Connection status helper ----------
-    function setConnectionStatus(online) {
-      const el = document.getElementById('connection-status');
-      if (!el) return;
-      if (online) {
-        el.textContent = '●';
-        el.style.color = '#4ade80';
-      } else {
-        el.textContent = '○';
-        el.style.color = '#f87171';
-      }
-    }
+  // ============================================================
+  //  CONNECTION STATUS
+  // ============================================================
+  function setConnectionStatus(online){
+    const col=online?'#4ade80':'#f87171';
+    const dot=document.getElementById('conn-dot');
+    const cs=document.getElementById('conn-status');
+    if(dot){dot.style.color=col;}
+    if(cs){cs.textContent=online?'●':'○';cs.style.color=col;}
+  }
 
-    // ---------- Kept functions ----------
-    function toast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.add('show');
-      setTimeout(() => el.classList.remove('show'), 2000);
+  // ============================================================
+  //  MARKET TICKERS
+  // ============================================================
+  async function fetchMarket(){
+    const r=await fetch('/api/quotes');
+    if(!r.ok)throw new Error('quotes');
+    return r.json();
+  }
+  function renderMarket(data){
+    const row=document.getElementById('ticker-row');
+    if(!data||!Object.keys(data).length){row.innerHTML='<div class="tc" style="color:#1e293b">Market unavailable</div>';return;}
+    const map=[['GLD','Gold'],['SPY','S&P'],['BTC-USD','BTC'],['XRP-USD','XRP'],['^VIX','VIX']];
+    row.innerHTML=map.map(([sym,lbl])=>{
+      const q=data[sym];
+      if(!q||q.price==null)return '';
+      const p=q.price<1?q.price.toFixed(4):q.price<200?q.price.toFixed(2):Math.round(q.price).toLocaleString();
+      const chg=q.change_pct||0,sign=chg>=0?'+':'',cls=chg>0.01?'up':chg<-0.01?'dn':'flat';
+      return `<div class="tc"><span class="sym">${esc(lbl)}</span><span class="price">$${p}</span><span class="chg ${cls}">${sign}${chg.toFixed(2)}%</span></div>`;
+    }).join('');
+  }
+
+  // ============================================================
+  //  RESEARCH
+  // ============================================================
+  async function fetchResearch(){
+    const r=await fetch('/api/research');
+    if(!r.ok)throw new Error('research');
+    return r.json();
+  }
+  let _research=null;
+  function renderResearch(data){
+    _research=data;
+    if(!data||!data.label)return;
+    const bias=data.bias||0,col=bias>15?'#4ade80':bias<-15?'#f87171':'#facc15';
+    const lbl=document.getElementById('sc-lbl');
+    const sub=document.getElementById('sc-sub');
+    if(lbl){lbl.textContent=data.label;lbl.style.color=col;}
+    if(sub){sub.textContent=`${data.headline_count||0} headlines · ${data.bullish_count||0} bull / ${data.bearish_count||0} bear`;}
+  }
+  function openResearch(){
+    document.getElementById('research-drawer').classList.add('open');
+    if(_research)fillDrawer(_research);
+    else{
+      document.getElementById('rd-body').innerHTML='<p style="color:#1e293b;font-size:12px">Fetching...</p>';
+      fetchResearch().then(d=>{_research=d;renderResearch(d);fillDrawer(d);}).catch(()=>{document.getElementById('rd-body').innerHTML='<p style="color:#f87171;font-size:12px">News feeds unavailable.</p>';});
     }
-    function setLog(msg) {
-      document.getElementById('logbar').childNodes[0].textContent = 'Log: ' + msg + ' ';
+  }
+  function fillDrawer(data){
+    const body=document.getElementById('rd-body');
+    const bias=data.bias||0,absBias=Math.min(100,Math.abs(bias));
+    const col=bias>15?'#4ade80':bias<-15?'#f87171':'#facc15';
+    const cats=Object.entries(data.categories||{}).map(([k,v])=>{
+      const sc=v.score||0,c=sc>0?'#4ade80':sc<0?'#f87171':'#334155';
+      return `<div class="rd-cat"><span class="rd-cat-n">${esc(k)}</span><div class="rd-cat-s" style="color:${c}">${sc>=0?'+':''}${sc}</div></div>`;
+    }).join('');
+    const hls=(data.headlines||[]).slice(0,14).map(h=>{
+      const c=h.score>0?'#4ade80':h.score<0?'#f87171':'#334155';
+      return `<div class="hl"><div class="hl-t">${esc(h.title)}</div><div class="hl-m" style="color:${c}">${esc(h.source)} &middot; ${esc(h.cat)}</div></div>`;
+    }).join('');
+    body.innerHTML=`
+      <div class="rd-bias-lbl" style="color:${col}">${esc(data.label||'NEUTRAL')}</div>
+      <div class="rd-bias-track"><div class="rd-bias-bar" style="width:${absBias}%;background:${col}"></div></div>
+      <div class="rd-bias-meta">${data.headline_count||0} headlines &middot; ${data.bullish_count||0} bullish / ${data.bearish_count||0} bearish &middot; bias ${bias}</div>
+      ${cats?`<div class="rd-cats">${cats}</div>`:''}
+      <div class="rd-hl-title">Top Headlines</div>
+      ${hls||'<p style="color:#1e293b;font-size:11px">No headlines.</p>'}
+      <div class="rd-disc">${esc(data.disclaimer||'')} [Inference &#x2014; not advice]</div>
+    `;
+  }
+  function closeResearch(){document.getElementById('research-drawer').classList.remove('open');}
+
+  // ============================================================
+  //  STATUS UPDATE (centralized)
+  // ============================================================
+  function updateBotFromStatus(id,obj){
+    const ch=chars[id]||(id==='scout'?scoutChar:null);
+    if(!ch)return;
+    botMetrics[id]=obj;
+    if(obj.equity?.values?.length){
+      const v=obj.equity.values,step=Math.max(1,Math.floor(v.length/20));
+      ch.equityValues=v.filter((_,i)=>i%step===0);
     }
-    function updateBadge(botId, status) {
-      STATUS[botId] = status;
-      if (chars[botId]) chars[botId].statusState = status;
-      updateSidebar();
-    }
-    function moneyRain() {
-      const rain = document.getElementById('rain');
-      const emojis = ['\u{1F4B5}','\u{1F4B8}','\u{1F4B0}','\u{1FA99}'];
-      const maxDrops = 20;
-      // Remove excess drops if needed
-      if (rain.childElementCount >= maxDrops) return;
-      const count = Math.min(30, maxDrops - rain.childElementCount);
-      for (let i=0; i<count; i++) {
-        const drop = document.createElement('div');
-        drop.className = 'raindrop';
-        drop.textContent = emojis[Math.floor(Math.random()*emojis.length)];
-        drop.style.left = Math.random()*100 + '%';
-        drop.style.animationDuration = (Math.random()*2 + 1.5) + 's';
-        drop.style.animationDelay = Math.random()*0.5 + 's';
-        rain.appendChild(drop);
-        drop.addEventListener('animationend', () => drop.remove());
-      }
-    }
-    async function fetchMarket() {
-      const r = await fetch('/api/quotes');
-      if (!r.ok) throw new Error('Quotes unavailable');
-      return r.json();
-    }
-    function _fmtChg(pct) {
-      const sign = pct >= 0 ? '+' : '';
-      const cls  = pct >= 0 ? 'color:#4ade80' : 'color:#f87171';
-      return `<span style="${cls}">${sign}${pct.toFixed(2)}%</span>`;
-    }
-    function renderMarket(data) {
-      if (!data || !Object.keys(data).length) {
-        document.getElementById('marketContent').textContent = 'Market data unavailable.';
-        return;
-      }
-      const LABELS = {'GLD':'Gold ETF','SPY':'S&P 500','BTC-USD':'Bitcoin','XRP-USD':'XRP','^VIX':'VIX Fear'};
-      const rows = Object.entries(data).map(([sym, q]) => {
-        if (!q || q.price == null) return '';
-        const label = LABELS[sym] || sym;
-        const price = q.price < 10 ? q.price.toFixed(4) : q.price.toFixed(2);
-        return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
-          <span style="color:#94a3b8">${label}</span>
-          <span>$${price} ${_fmtChg(q.change_pct)}</span>
+    const cagr=obj.metrics?.cagr;
+    if(obj.status==='done'&&cagr!=null){ch.cagrText=(cagr>=0?'+':'')+(cagr*100).toFixed(1)+'%';}
+    else if(obj.status==='running'){ch.cagrText='';}
+    else if(obj.status==='idle'){ch.cagrText='';}
+    else if(obj.status==='error'){ch.cagrText='ERR';}
+    if(obj.status){ch.statusState=obj.status;STATUS[id]=obj.status;}
+    refreshCard(id);
+  }
+
+  // ============================================================
+  //  BOT CARD BUILDING
+  // ============================================================
+  function buildBotCards(){
+    const list=document.getElementById('bot-list');
+    list.innerHTML='';
+    BOTS.forEach(bot=>{
+      const el=document.createElement('div');
+      el.className='bc'; el.id='bc-'+bot.id;
+      el.style.setProperty('--col',bot.cssColor);
+      el.innerHTML=`
+        <div class="bc-top">
+          <div class="bc-dot" style="background:${bot.cssColor}"></div>
+          <div class="bc-name">${esc(bot.name)}</div>
+          <span class="bc-badge idle" id="badge-${bot.id}">IDLE</span>
+          <button class="bc-run" id="run-${bot.id}" title="Run backtest" onclick="event.stopPropagation();runBot('${bot.id}')">&#x25B6;</button>
+        </div>
+        <div class="bc-sub">${esc(bot.full)}</div>
+        <div class="bc-cagr" id="cagr-${bot.id}"></div>
+        <div class="bc-spark" id="spark-${bot.id}"></div>
+        <div class="bc-detail" id="det-${bot.id}">
+          <div class="bc-metrics" id="met-${bot.id}"></div>
+          <canvas class="bc-eq" id="eq-${bot.id}" width="262" height="76"></canvas>
+          <div class="bc-verdict" id="verd-${bot.id}"></div>
+          <div class="bc-gates"  id="gates-${bot.id}"></div>
+          <div class="bc-actions">
+            <button class="bc-btn primary" onclick="runBot('${bot.id}')">&#x25B6; Run (${esc(bot.source)})</button>
+            <button class="bc-btn" onclick="event.stopPropagation();resetBot('${bot.id}')">Reset</button>
+          </div>
         </div>`;
-      }).join('');
-      document.getElementById('marketContent').innerHTML = rows || 'No data.';
-    }
-    async function fetchResearch() {
-      const r = await fetch('/api/research');
-      if (!r.ok) throw new Error('Research unavailable');
-      return r.json();
-    }
-    function renderResearch(data) {
-      if (!data || !data.label) {
-        document.getElementById('researchContent').textContent = 'Research unavailable.';
-        return;
-      }
-      const bias = data.bias || 0;
-      const barW = Math.min(100, Math.abs(bias));
-      const barColor = bias >= 0 ? '#4ade80' : '#f87171';
-      document.getElementById('researchContent').innerHTML = `
-        <div style="font-size:13px;margin-bottom:6px;color:#94a3b8">Gold Sentiment [Inference]</div>
-        <div style="font-size:20px;font-weight:700;margin-bottom:8px">${escapeHtml(data.label)}</div>
-        <div style="background:rgba(255,255,255,0.07);border-radius:4px;height:6px;margin-bottom:8px">
-          <div style="width:${barW}%;height:100%;background:${barColor};border-radius:4px;margin-left:${bias<0?100-barW:0}%"></div>
+      el.addEventListener('click',()=>toggleCard(bot.id));
+      list.appendChild(el);
+    });
+    buildScoutCard();
+  }
+
+  function buildScoutCard(){
+    document.getElementById('scout-section').innerHTML=`
+      <div class="sc-card" onclick="openResearch()">
+        <div class="sc-top">
+          <div class="sc-dot"></div>
+          <span class="sc-name">SCOUT</span>
+          <span class="sc-lbl" id="sc-lbl" style="color:#facc15">NEUTRAL</span>
         </div>
-        <div style="font-size:12px;color:#64748b">${data.headline_count} headlines · ${data.bullish_count} bull / ${data.bearish_count} bear</div>
-        <div style="font-size:11px;color:#475569;margin-top:4px">${escapeHtml(data.disclaimer||'')}</div>
-      `;
-    }
-    function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
-    }
-    function openResearch() {
-      document.getElementById('researchDrawer').classList.add('open');
-      const content = document.getElementById('drawerContent');
-      content.innerHTML = '<h2>Scout Research</h2><p style="color:#64748b">Loading headlines...</p>';
-      fetchResearch().then(data => {
-        const top = (data.headlines || []).slice(0, 12);
-        const items = top.map(h => {
-          const cls = h.score > 0 ? '#4ade80' : h.score < 0 ? '#f87171' : '#94a3b8';
-          return `<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
-            <div style="font-size:13px;line-height:1.4">${escapeHtml(h.title)}</div>
-            <div style="font-size:11px;color:${cls};margin-top:2px">${escapeHtml(h.source)} · ${h.cat}</div>
-          </div>`;
-        }).join('');
-        content.innerHTML = `
-          <h2 style="margin-bottom:12px">Scout Research</h2>
-          <div style="font-size:22px;font-weight:700;margin-bottom:4px">${escapeHtml(data.label||'?')}</div>
-          <div style="font-size:13px;color:#64748b;margin-bottom:12px">${data.headline_count} headlines scanned · bias score ${data.bias}</div>
-          ${items || '<p style="color:#64748b">No headlines available.</p>'}
-          <p style="font-size:11px;color:#475569;margin-top:12px">${escapeHtml(data.disclaimer||'')} [Inference]</p>
-        `;
-      }).catch(() => {
-        content.innerHTML = '<h2>Scout Research</h2><p style="color:#f87171">News feeds unavailable.</p>';
-      });
-    }
-    function closeResearch() {
-      document.getElementById('researchDrawer').classList.remove('open');
-    }
-    function runScoutBacktest() {
-      updateBadge('scout', 'backtesting');
-      setTimeout(() => { updateBadge('scout', 'idle'); toast('Scout backtest complete'); }, 3000);
-    }
-    function renderScoutBacktest() {}
-    let currentStrip = null;
-    function toggleStrip(botId) {
-      if (currentStrip === botId) {
-        document.getElementById('assignStrip').style.display = 'none';
-        currentStrip = null;
-      } else {
-        currentStrip = botId;
-        buildAssignStrip(botId);
-        document.getElementById('assignStrip').style.display = 'flex';
-      }
-    }
-    function makeChip(source) {
-      const chip = document.createElement('div');
-      chip.className = 'chip';
-      chip.textContent = source;
-      chip.draggable = true;
-      chip.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', source));
-      return chip;
-    }
-    function moveChipToZone(zone, source) {
-      toast(`Assigned ${source} to ${zone}`);
-      assignBotSource(currentStrip, source);
-    }
-    function assignBotSource(botId, source) {
-      const bot = BOTS.find(b => b.id === botId);
-      if (bot) bot.source = source;
-      updateSidebar();
-      setLog(`${botId} source -> ${source}`);
-    }
-    function buildAssignStrip(botId) {
-      const strip = document.getElementById('assignStrip');
-      strip.innerHTML = '';
-      SOURCES.forEach(src => {
-        const chip = makeChip(src);
-        strip.appendChild(chip);
-      });
-    }
-    function buildSidebarRows() {
-      const container = document.getElementById('sidebarRows');
-      container.innerHTML = '';
-      BOTS.forEach(bot => {
-        const row = document.createElement('div');
-        row.className = 'sidebar-row';
-        const indicator = document.createElement('div');
-        indicator.className = 'bot-indicator ' + (STATUS[bot.id]==='idle'?'':'off');
-        indicator.id = 'ind-' + bot.id;
-        row.appendChild(indicator);
-        const info = document.createElement('span');
-        info.textContent = bot.name + ' (' + bot.source + ')';
-        row.appendChild(info);
-        row.addEventListener('click', () => { openDetail(bot.id); zoomTo(bot.id); });
-        container.appendChild(row);
-      });
-    }
-    function updateSidebar() {
-      BOTS.forEach(bot => {
-        const ind = document.getElementById('ind-' + bot.id);
-        if (ind) ind.className = 'bot-indicator ' + (STATUS[bot.id]==='idle'?'':'off');
-      });
-    }
-    function toggleSidebar() {
-      document.getElementById('sidebar').classList.toggle('open');
-      document.body.classList.toggle('sidebar-open');
-    }
-    function openDetail(botId) {
-      ST.selectedBot = botId;
-      document.getElementById('detailModal').style.display = 'block';
-      refreshDetail(botId);
-    }
-    function closeDetail() {
-      document.getElementById('detailModal').style.display = 'none';
-    }
-    function _gateIcon(pass) { return pass ? '<span style="color:#4ade80">&#x2714;</span>' : '<span style="color:#f87171">&#x2718;</span>'; }
-    function refreshDetail(botId) {
-      const bot = BOTS.find(b => b.id === botId);
-      const m = botMetrics[botId];
-      const status = STATUS[botId] || 'idle';
-      const metrics = m?.metrics;
-      const verdictColor = {promising:'#4ade80','cost-fragile':'#facc15',noise:'#f97316','insufficient-sample':'#f87171'}[m?.verdict] || '#94a3b8';
-      const metricsHtml = metrics ? `
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;font-size:14px">
-          <div><span style="color:#64748b">CAGR </span><b>${((metrics.cagr||0)*100).toFixed(1)}%</b></div>
-          <div><span style="color:#64748b">Sharpe </span><b>${(metrics.sharpe||0).toFixed(2)}</b></div>
-          <div><span style="color:#64748b">Max DD </span><b>${((metrics.max_drawdown||0)*100).toFixed(1)}%</b></div>
-          <div><span style="color:#64748b">Win Rate </span><b>${((metrics.win_rate||0)*100).toFixed(0)}%</b></div>
-          <div><span style="color:#64748b">Trades </span><b>${metrics.num_trades||0}</b></div>
-          <div><span style="color:#64748b">Source </span><b>${escapeHtml(m.source||'')}</b></div>
-        </div>
-        ${m.verdict ? `<div style="margin-bottom:8px">Verdict: <b style="color:${verdictColor}">${escapeHtml(m.verdict)}</b></div>` : ''}
-        ${m.gates ? `<div style="font-size:12px;color:#64748b">Gates: G1${_gateIcon(m.gates.g1)} G2${_gateIcon(m.gates.g2)} G3${_gateIcon(m.gates.g3)} G4${_gateIcon(m.gates.g4)}</div>` : ''}
-      ` : `<p style="color:#64748b;margin:12px 0">Run backtest to see metrics.</p>`;
-      document.getElementById('detailContent').innerHTML = `
-        <h2 style="margin-bottom:4px">${escapeHtml(bot.full||bot.name)}</h2>
-        <div style="font-size:13px;color:#64748b;margin-bottom:4px">${escapeHtml(bot.name)}</div>
-        <div style="font-size:13px;margin-bottom:8px">Status: <b style="color:${status==='done'?'#4ade80':status==='running'?'#38bdf8':status==='error'?'#f87171':'#94a3b8'}">${status.toUpperCase()}</b></div>
-        ${metricsHtml}
-        <button onclick="runBot('${escapeHtml(botId)}')" style="margin-top:12px;padding:8px 20px;background:#1d4ed8;border:none;border-radius:8px;color:#fff;cursor:pointer;font-size:14px">
-          &#x25B6; Run Backtest (${escapeHtml(bot.source)})
-        </button>
-      `;
-      drawChart(botId);
-    }
-    function drawChart(botId) {
-      const canvasEl = document.getElementById('eqChart');
-      if (!canvasEl) return;
-      const ctx = canvasEl.getContext('2d');
-      const W = canvasEl.width, H = canvasEl.height;
-      ctx.clearRect(0,0,W,H);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0,0,W,H);
-      const bot = BOTS.find(b => b.id === botId);
-      const vals = chars[botId]?.equityValues || [];
-      if (vals.length < 2) {
-        ctx.fillStyle = '#475569';
-        ctx.font = '14px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('Run backtest to see equity curve', W/2, H/2);
-        return;
-      }
-      const PAD = 20;
-      const mn = Math.min(...vals), mx = Math.max(...vals), rng = mx - mn || 1;
-      const px = (i) => PAD + (i / (vals.length-1)) * (W - PAD*2);
-      const py = (v)  => PAD + (1 - (v - mn) / rng) * (H - PAD*2);
-      const color = bot?.cssColor || '#4ade80';
-      // Area fill
-      ctx.beginPath();
-      vals.forEach((v,i) => i ? ctx.lineTo(px(i),py(v)) : ctx.moveTo(px(i),py(v)));
-      ctx.lineTo(px(vals.length-1), H-PAD);
-      ctx.lineTo(PAD, H-PAD);
-      ctx.closePath();
-      ctx.fillStyle = color + '20';
-      ctx.fill();
-      // Line
-      ctx.beginPath();
-      vals.forEach((v,i) => i ? ctx.lineTo(px(i),py(v)) : ctx.moveTo(px(i),py(v)));
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // Start/end labels
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '11px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(vals[0].toLocaleString(undefined,{maximumFractionDigits:0}), PAD, H-4);
-      ctx.textAlign = 'right';
-      ctx.fillText(vals[vals.length-1].toLocaleString(undefined,{maximumFractionDigits:0}), W-PAD, H-4);
-    }
-    async function runBot(id) {
-      if (STATUS[id] === 'running') return;
-      const bot = BOTS.find(b => b.id === id);
-      if (!bot) return;
-      updateBadge(id, 'running');
-      setLog(`${bot.name} — running backtest...`);
-      try {
-        const r = await fetch(`/api/run/${id}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: bot.source })
-        });
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.error || 'Run failed');
-        // Merge run response into updateBotFromStatus format
-        updateBotFromStatus(id, {
-          status: 'done',
-          equity: data.equity,
-          metrics: data.metrics,
-          verdict: data.verdict,
-          gates: data.gates,
-          source: data.source
-        });
-        moneyRain();
-        if (chars[id]) chars[id].flashA = 1.0;
-        const cagr = data.metrics?.cagr ?? 0;
-        setLog(`${bot.name} done — CAGR ${(cagr*100).toFixed(1)}% · verdict: ${data.verdict}`);
-        if (ST.selectedBot === id) refreshDetail(id);
-      } catch (err) {
-        updateBadge(id, 'error');
-        setLog(`${bot.name} error: ${err.message}`);
-      }
-    }
-    function runAll() {
-      BOTS.filter(b => STATUS[b.id] !== 'running').forEach(bot => runBot(bot.id));
-    }
-    function resetData() {
-      ST.balance = 10000;
-      ST.trades = [];
-      BOTS.forEach(b => STATUS[b.id] = 'idle');
-      Object.values(chars).forEach(c => c.statusState = 'idle');
-      updateSidebar();
-      toast('Data reset');
-    }
+        <div class="sc-sub" id="sc-sub">News sentiment &#x2014; click to read headlines</div>
+      </div>`;
+  }
 
-    // ---------- Polling with improved error handling ----------
-    async function pollStatus() {
-      try {
-        const r = await fetch('/api/status');
-        if (!r.ok) throw new Error('Status not ok');
-        const all = await r.json();
-        Object.entries(all).forEach(([id, st]) => updateBotFromStatus(id, st));
-        setConnectionStatus(true);
-      } catch (_) {
-        setConnectionStatus(false);
-      }
+  function toggleCard(id){
+    const wasOpen=(_expandedBot===id);
+    if(_expandedBot){
+      const old=document.getElementById('bc-'+_expandedBot);
+      if(old)old.classList.remove('expanded','selected');
+      _expandedBot=null; zoomOut();
     }
+    if(!wasOpen){
+      _expandedBot=id;
+      const card=document.getElementById('bc-'+id);
+      if(card)card.classList.add('expanded','selected');
+      fillCardMetrics(id); drawCardEquity(id); zoomTo(id);
+      // Scroll card into view
+      card?.scrollIntoView({behavior:'smooth',block:'nearest'});
+    }
+  }
 
-    // ---------- Interaction (touch friendly) ----------
-    function handlePick(cx, cy) {
-      for (const [id, ch] of Object.entries(chars)) {
-        if (ch.hitTest(cx, cy)) { zoomTo(id); openDetail(id); return; }
-      }
-      if (scoutChar.hitTest(cx, cy)) { openResearch(); }
+  function refreshCard(id){
+    const status=STATUS[id]||'idle';
+    const badge=document.getElementById('badge-'+id);
+    if(badge){
+      badge.className='bc-badge '+status;
+      badge.textContent={idle:'IDLE',running:'RUN',done:'DONE',error:'ERR'}[status]||status.toUpperCase();
     }
-    canvas.addEventListener('click', e => handlePick(e.clientX, e.clientY));
-    canvas.addEventListener('touchend', e => {
-      // No time threshold needed because touch-action prevents double-tap zoom
-      const t = e.changedTouches?.[0];
-      if (t) handlePick(t.clientX, t.clientY);
-    }, { passive: true });
-    canvas.addEventListener('mousemove', e => {
-      const hit = [...Object.values(chars), scoutChar].some(c => c.hitTest(e.clientX, e.clientY));
-      canvas.classList.toggle('hovering', hit);
+    const ch=chars[id];
+    const bot=BOTS.find(b=>b.id===id);
+    // Mini sparkline
+    const spark=document.getElementById('spark-'+id);
+    if(spark)spark.innerHTML=ch?.equityValues?.length>1?miniSVG(ch.equityValues,bot?.cssColor||'#4ade80'):'';
+    // CAGR line
+    const cagrEl=document.getElementById('cagr-'+id);
+    if(cagrEl){
+      if(ch?.cagrText){
+        cagrEl.textContent=ch.cagrText+' CAGR';
+        cagrEl.style.color=ch.cagrText.startsWith('-')?'#f87171':'#4ade80';
+        cagrEl.style.display='block';
+      }else{cagrEl.style.display='none';}
+    }
+    if(_expandedBot===id){fillCardMetrics(id);drawCardEquity(id);}
+  }
+
+  function fillCardMetrics(id){
+    const m=botMetrics[id],met=document.getElementById('met-'+id);
+    const verd=document.getElementById('verd-'+id),gates=document.getElementById('gates-'+id);
+    if(!met)return;
+    if(!m?.metrics){met.innerHTML='<div class="bc-metric" style="grid-column:1/-1"><span class="mk">Status</span><span class="mv" style="font-size:11px;color:#334155">Run to see metrics</span></div>';return;}
+    const mx=m.metrics;
+    const vc={'promising':'#4ade80','cost-fragile':'#facc15','noise':'#f97316','insufficient-sample':'#f87171'}[m.verdict]||'#475569';
+    met.innerHTML=[['CAGR',(mx.cagr!=null?(mx.cagr*100).toFixed(1)+'%':'—')],['Sharpe',(mx.sharpe!=null?mx.sharpe.toFixed(2):'—')],['Max DD',(mx.max_drawdown!=null?(mx.max_drawdown*100).toFixed(1)+'%':'—')],['Trades',mx.num_trades??'—']].map(([k,v])=>`<div class="bc-metric"><span class="mk">${k}</span><span class="mv">${esc(String(v))}</span></div>`).join('');
+    if(verd)verd.innerHTML=m.verdict?`Verdict: <b style="color:${vc}">${esc(m.verdict)}</b> <span style="color:#1e293b;font-size:9px">· ${esc(m.source||'')}</span>`:'';
+    if(gates&&m.gates){
+      const g=m.gates;
+      gates.innerHTML='Gates: '+['g1','g2','g3','g4'].map((k,i)=>`<span class="${g[k]?'bc-gp':'bc-gf'}">G${i+1}${g[k]?'&#x2714;':'&#x2718;'}</span>`).join(' ');
+    }
+  }
+
+  function drawCardEquity(id){
+    const c=document.getElementById('eq-'+id);
+    if(!c)return;
+    const ctx=c.getContext('2d'),W=c.width,H=c.height;
+    ctx.clearRect(0,0,W,H);ctx.fillStyle='#04070f';ctx.fillRect(0,0,W,H);
+    const vals=chars[id]?.equityValues||[];
+    if(vals.length<2){ctx.fillStyle='#1e293b';ctx.font='10px monospace';ctx.textAlign='center';ctx.fillText('Run backtest to see curve',W/2,H/2+4);return;}
+    const bot=BOTS.find(b=>b.id===id),col=bot?.cssColor||'#4ade80';
+    const P=8,mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;
+    const px=i=>P+(i/(vals.length-1))*(W-P*2),py=v=>P+(1-(v-mn)/rng)*(H-P*2);
+    ctx.beginPath();vals.forEach((v,i)=>i?ctx.lineTo(px(i),py(v)):ctx.moveTo(px(i),py(v)));
+    ctx.lineTo(px(vals.length-1),H-P);ctx.lineTo(P,H-P);ctx.closePath();ctx.fillStyle=col+'18';ctx.fill();
+    ctx.beginPath();vals.forEach((v,i)=>i?ctx.lineTo(px(i),py(v)):ctx.moveTo(px(i),py(v)));
+    ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.stroke();
+  }
+
+  // ============================================================
+  //  RUN BOT
+  // ============================================================
+  async function runBot(id){
+    if(STATUS[id]==='running')return;
+    const bot=BOTS.find(b=>b.id===id);
+    if(!bot)return;
+    updateBotFromStatus(id,{status:'running',equity:{values:[]},metrics:null});
+    setLog(`${bot.name} — running backtest on ${bot.source}...`);
+    try{
+      const r=await fetch(`/api/run/${id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:bot.source})});
+      const data=await r.json();
+      if(!r.ok)throw new Error(data.error||'Run failed');
+      updateBotFromStatus(id,{status:'done',equity:data.equity,metrics:data.metrics,verdict:data.verdict,gates:data.gates,source:data.source});
+      moneyRain();
+      if(chars[id])chars[id].flashA=1.0;
+      const cagr=(data.metrics?.cagr??0)*100;
+      setLog(`${bot.name} done &#x2014; CAGR ${cagr.toFixed(1)}% · verdict: ${data.verdict}`);
+      toast(`${bot.name}: ${cagr.toFixed(1)}% CAGR · ${data.verdict}`);
+    }catch(err){
+      updateBotFromStatus(id,{status:'error',equity:{values:[]},metrics:null});
+      setLog(`${bot.name} error: ${err.message}`);
+    }
+  }
+  function runAll(){BOTS.filter(b=>STATUS[b.id]!=='running').forEach(b=>runBot(b.id));}
+  function resetBot(id){
+    const ch=chars[id];if(ch){ch.cagrText='';ch.equityValues=[];ch.statusState='idle';ch.flashA=0;}
+    STATUS[id]='idle';delete botMetrics[id];
+    refreshCard(id);setLog(`${id} reset`);
+  }
+
+  // ============================================================
+  //  STATUS POLLING
+  // ============================================================
+  async function pollStatus(){
+    try{
+      const r=await fetch('/api/status');if(!r.ok)throw 0;
+      const all=await r.json();
+      Object.entries(all).forEach(([id,st])=>updateBotFromStatus(id,st));
+      setConnectionStatus(true);
+    }catch(_){setConnectionStatus(false);}
+  }
+
+  // ============================================================
+  //  CANVAS INTERACTION
+  // ============================================================
+  const CTRL_W=286; // must match #ctrl width in CSS
+  function zoomTo(id){_zoomedBot=id;document.getElementById('btn-back').style.display='block';}
+  function zoomOut(){_zoomedBot=null;document.getElementById('btn-back').style.display='none';}
+
+  function handlePick(cx,cy){
+    for(const[id,ch]of Object.entries(chars)){if(ch.hitTest(cx,cy)){toggleCard(id);return;}}
+    if(scoutChar.hitTest(cx,cy))openResearch();
+  }
+  canvas.addEventListener('click',e=>{if(e.clientX>CTRL_W)handlePick(e.clientX,e.clientY);});
+  canvas.addEventListener('touchend',e=>{
+    const t=e.changedTouches?.[0];
+    if(t&&t.clientX>CTRL_W)handlePick(t.clientX,t.clientY);
+  },{passive:true});
+  canvas.addEventListener('mousemove',e=>{
+    if(e.clientX<=CTRL_W){canvas.classList.remove('hovering');return;}
+    canvas.classList.toggle('hovering',[...Object.values(chars),scoutChar].some(c=>c.hitTest(e.clientX,e.clientY)));
+  });
+
+  // ============================================================
+  //  ANIMATION LOOP
+  // ============================================================
+  let _lastTs=0,_firstFrame=false;
+  function animate(ts){
+    requestAnimationFrame(animate);
+    const dt=Math.min((ts-_lastTs)/1000,0.1);_lastTs=ts;
+    const t=ts/1000,W=canvas.width,H=canvas.height;
+    Object.values(chars).forEach(c=>c.update(dt,t,W,H));
+    scoutChar.update(dt,t,W,H);
+    ctx2d.clearRect(0,0,W,H);
+    if(bgCanvas.width>0)ctx2d.drawImage(bgCanvas,0,0);
+    BOTS.forEach(b=>chars[b.id]?.draw(ctx2d,t,W,H));
+    scoutChar.draw(ctx2d,t,W,H);
+    if(!_firstFrame){
+      const ld=document.getElementById('loading');
+      if(ld){ld.style.opacity='0';setTimeout(()=>ld.style.display='none',500);}
+      _firstFrame=true;
+    }
+  }
+
+  // ============================================================
+  //  CLOCK
+  // ============================================================
+  function startClock(){
+    const tick=()=>{const d=new Date();const el=document.getElementById('clock');if(el)el.textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});};
+    tick();setInterval(tick,1000);
+  }
+
+  // ============================================================
+  //  INIT
+  // ============================================================
+  function init(){
+    resizeCanvas();
+    BOTS.forEach(bot=>{
+      const p=BOT_POS[bot.id]||{rx:0.6,ry:0.65};
+      chars[bot.id]=new BotCharacter(bot.id,bot,p.rx,p.ry);
     });
+    buildBotCards();
+    startClock();
+    fetchMarket().then(renderMarket).catch(()=>renderMarket({}));
+    fetchResearch().then(d=>{_research=d;renderResearch(d);}).catch(()=>{});
+    pollStatus();
+    setInterval(()=>fetchMarket().then(renderMarket).catch(()=>{}),5*60*1000);
+    setInterval(()=>fetchResearch().then(d=>{_research=d;renderResearch(d);}).catch(()=>{}),60*60*1000);
+    setInterval(pollStatus,3000);
+    requestAnimationFrame(animate);
+  }
+  document.addEventListener('DOMContentLoaded',init);
+  window.addEventListener('resize',resizeCanvas);
 
-    let _zoomedBot = null;
-    function zoomTo(id) { _zoomedBot = id; document.getElementById('btn-back').style.display = 'block'; }
-    function zoomOut() { _zoomedBot = null; document.getElementById('btn-back').style.display = 'none'; }
-
-    // ---------- Animation loop (uses pre-rendered background) ----------
-    let _lastTs = 0;
-    function animate(ts) {
-      requestAnimationFrame(animate);
-      const dt = Math.min((ts - _lastTs) / 1000, 0.1); _lastTs = ts;
-      const t = ts / 1000, W = canvas.width, H = canvas.height;
-      Object.values(chars).forEach(c => c.update(dt, t, W, H));
-      scoutChar.update(dt, t, W, H);
-      ctx2d.clearRect(0, 0, W, H);
-      // Draw pre-rendered kitchen background
-      if (bgCanvas.width > 0) ctx2d.drawImage(bgCanvas, 0, 0);
-      // Draw bots in order
-      ['bot1','bot2','bot3'].forEach(id => chars[id]?.draw(ctx2d, t, W, H));
-      ['bot4','bot5','bot6'].forEach(id => chars[id]?.draw(ctx2d, t, W, H));
-      scoutChar.draw(ctx2d, t, W, H);
-      if (!_firstFrameDone) hideLoading();
-    }
-
-    let _firstFrameDone = false;
-    function hideLoading() {
-      const loader = document.getElementById('loadingScreen');
-      if (loader) loader.style.display = 'none';
-      _firstFrameDone = true;
-    }
-
-    // ---------- Initialization ----------
-    function init() {
-      resizeCanvas(); // also draws kitchen background
-      BOTS.forEach((bot, i) => {
-        const p = BOT_POS[bot.id] || {rx:0.5,ry:0.65};
-        chars[bot.id] = new BotCharacter(bot.id, bot, p.rx, p.ry);
-      });
-      buildSidebarRows();
-      updateSidebar();
-      const badgesEl = document.getElementById('badges');
-      badgesEl.innerHTML = '';
-      BOTS.forEach(bot => {
-        const d = document.createElement('div');
-        d.className = 'bdg'; d.id = `bdg-${bot.id}`; d.dataset.id = bot.id;
-        d.title = bot.name; d.style.background = bot.cssColor;
-        d.setAttribute('aria-label', bot.name + ' status indicator');
-        badgesEl.appendChild(d);
-      });
-      fetchMarket().then(renderMarket).catch(() => renderMarket({}));
-      fetchResearch().then(renderResearch).catch(() => renderResearch(null));
-      pollStatus();
-      setInterval(() => fetchMarket().then(renderMarket).catch(()=>{}), 5*60*1000);
-      setInterval(() => fetchResearch().then(renderResearch).catch(()=>{}), 60*60*1000);
-      setInterval(pollStatus, 3000);
-      requestAnimationFrame(animate);
-    }
-
-    document.addEventListener('DOMContentLoaded', init);
-    window.addEventListener('resize', resizeCanvas);
-
-    // ========== EVENT BINDINGS ==========
-    document.getElementById('toggleSidebarBtn').addEventListener('click', toggleSidebar);
-    document.getElementById('closeResearchBtn').addEventListener('click', closeResearch);
-    document.getElementById('closeDetailBtn').addEventListener('click', closeDetail);
-    document.getElementById('mobSidebarBtn')?.addEventListener('click', toggleSidebar);
-    document.getElementById('mobRunAllBtn')?.addEventListener('click', runAll);
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') { closeDetail(); closeResearch(); zoomOut(); }
-      if (e.ctrlKey && e.key === 's') { e.preventDefault(); toggleSidebar(); }
-      if (e.ctrlKey && e.key === 'r') { e.preventDefault(); runAll(); }
-    });
-    document.addEventListener('dblclick', (e) => {
-      if (e.target === document.body || e.target === canvas) resetData();
-    });
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/static/sw.js').then(reg => console.log('SW registered:', reg.scope))
-          .catch(err => console.error('SW registration failed:', err));
-      });
-    }
-
-    let openBot = null;
-    let eqChart = document.getElementById('eqChart');
+  // ============================================================
+  //  EVENT BINDINGS
+  // ============================================================
+  document.getElementById('btn-run-all').addEventListener('click',runAll);
+  document.getElementById('close-rd').addEventListener('click',closeResearch);
+  document.getElementById('mob-toggle').addEventListener('click',()=>{
+    document.getElementById('ctrl').classList.toggle('mob-open');
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){closeResearch();zoomOut();if(_expandedBot)toggleCard(_expandedBot);}
+    if((e.ctrlKey||e.metaKey)&&e.key==='r'){e.preventDefault();runAll();}
+  });
+  if('serviceWorker' in navigator){
+    window.addEventListener('load',()=>{navigator.serviceWorker.register('/static/sw.js').catch(()=>{});});
+  }
   </script>
-
-  <div id="assignStrip" style="display:none; position:fixed; bottom:100px; left:16px; background:rgba(30,41,59,0.95); padding:12px; border-radius:12px; z-index:150; gap:8px; flex-wrap:wrap;"></div>
-  <div id="loadingScreen" style="position:fixed; inset:0; background:#0a0f1a; display:flex; align-items:center; justify-content:center; z-index:9999; color:white; font-size:24px;">Loading...</div>
 </body>
 </html>
