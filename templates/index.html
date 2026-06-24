@@ -181,34 +181,269 @@
 
   <button id="btn-back" onclick="zoomOut()">&#x2190; Back</button>
 
-  <!-- Detail Modal -->
   <div id="detailModal" style="display:none; position:fixed; top:10%; left:10%; right:10%; bottom:10%; background:rgba(18,25,40,0.98); z-index:250; border-radius:16px; padding:24px; overflow:auto;">
     <button id="closeDetailBtn" style="position:absolute; top:16px; right:16px; background:none; border:none; color:#e0e6ed; font-size:24px;">&#x2715;</button>
     <div id="detailContent"></div>
     <canvas id="eqChart" width="400" height="200" style="border:1px solid #334155; border-radius:8px; margin-top:16px;"></canvas>
   </div>
 
-  <div id="assignStrip" style="display:none; position:fixed; bottom:100px; left:16px; background:rgba(30,41,59,0.95); padding:12px; border-radius:12px; z-index:150; gap:8px; flex-wrap:wrap;"></div>
-  <div id="loadingScreen" style="position:fixed; inset:0; background:#0a0f1a; display:flex; align-items:center; justify-content:center; z-index:9999; color:white; font-size:24px;">Loading...</div>
-
   <script>
-    // ===== 2D CANVAS KITCHEN SCENE =====
+    // ========== 2D CANVAS KITCHEN SCENE (replaces Three.js) ==========
     const canvas = document.getElementById('c');
-    const ctx2d  = canvas.getContext('2d');
+    const ctx2d = canvas.getContext('2d');
     function resizeCanvas() { canvas.width = innerWidth; canvas.height = innerHeight; }
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
+    // ---------- BotCharacter Class ----------
+    function _rrect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arcTo(x + w, y, x + w, y + r, r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+      ctx.lineTo(x + r, y + h);
+      ctx.arcTo(x, y + h, x, y + h - r, r);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + r, y, r);
+      ctx.closePath();
+    }
+    function _sparkline(ctx, data, x, y, w, h, color) {
+      if (data.length < 2) return;
+      const min = Math.min(...data), max = Math.max(...data), range = max - min || 1;
+      const step = w / (data.length - 1);
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      let first = true;
+      data.forEach((v, i) => {
+        const px = x + i * step;
+        const py = y + h - ((v - min) / range) * h;
+        if (first) { ctx.moveTo(px, py); first = false; }
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+
+    class BotCharacter {
+      constructor(id, bot, rx, ry) {
+        this.id = id;
+        this.bot = bot;
+        this.rx = rx;
+        this.ry = ry;
+        this.breathP = Math.random() * Math.PI * 2;
+        this.swayP = Math.random() * Math.PI * 2;
+        this.blinkT = 2 + Math.random() * 3;
+        this.blinking = false;
+        this.blinkProg = 0;
+        this.wanderDX = 0;
+        this.waitT = 0;
+        this.jumpY = 0;
+        this.shakeX = 0;
+        this.flashA = 0;
+        this.equityValues = [];
+        this.statusState = 'idle';
+        this.cagrText = '';
+        this.lastBounds = { x: 0, y: 0, w: 0, h: 0 };
+      }
+      homeX(W) { return W * this.rx; }
+      homeY(H) { const AH = H - 82; return 50 + AH * this.ry; }
+      update(dt, t, W, H) {
+        this.breathP += dt * 1.2;
+        this.swayP += dt * 0.8;
+        this.blinkT -= dt;
+        if (this.blinkT <= 0 && !this.blinking) { this.blinking = true; this.blinkProg = 0; }
+        if (this.blinking) { this.blinkProg += dt * 8; if (this.blinkProg >= 1) { this.blinking = false; this.blinkT = 2 + Math.random() * 4; } }
+        const s = this.statusState, hx = this.homeX(W), hy = this.homeY(H);
+        if (s === 'idle') {
+          const tx = hx + this.wanderDX;
+          if (Math.abs(tx - (hx + this.wanderDX - this.wanderDX)) < 2) {
+            this.waitT -= dt;
+            if (this.waitT <= 0) { this.wanderDX = (Math.random() - 0.5) * (W * 0.08); this.waitT = 1.5 + Math.random() * 4; }
+          }
+          this._cx = hx + this.wanderDX + Math.sin(this.swayP) * 3;
+          this._cy = hy + Math.sin(t * 2.8 + this.swayP) * 2;
+          this.jumpY = 0;
+          this.shakeX = 0;
+        } else {
+          this.wanderDX *= 0.9;
+          this.waitT = 0;
+          this._cx = hx + this.wanderDX * 0.1;
+          this._cy = s === 'done' ? hy : hy + (s === 'running' ? Math.abs(Math.sin(t * 6)) * 2 : 0);
+          this.jumpY = s === 'done' ? Math.abs(Math.sin(t * 3.5)) * 14 : 0;
+          this.shakeX = s === 'error' ? (Math.random() - 0.5) * 5 : 0;
+        }
+        if (this.flashA > 0) this.flashA = Math.max(0, this.flashA - 0.012);
+      }
+      draw(ctx, t, W, H) {
+        const R = Math.max(28, W / 22);
+        const br = 1 + 0.03 * Math.sin(this.breathP);
+        const cx = (this._cx ?? this.homeX(W)) + this.shakeX;
+        const cy = (this._cy ?? this.homeY(H)) - this.jumpY;
+        const r = R * br;
+        ctx.save();
+        // shadow
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + r * 0.85, r * 0.7, r * 0.16, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        ctx.fill();
+        // body
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = this.bot.cssColor;
+        ctx.fill();
+        // highlight
+        const hl = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, 0, cx, cy, r);
+        hl.addColorStop(0, 'rgba(255,255,255,0.28)');
+        hl.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = hl;
+        ctx.fill();
+        // eyes
+        const eyeY = cy - r * 0.1, eyeR = r * 0.14, eyeSpx = r * 0.34;
+        const bs = this.blinking ? Math.max(0.04, Math.abs(Math.sin(this.blinkProg * Math.PI))) : 1;
+        [-1, 1].forEach(s => {
+          const ex = cx + s * eyeSpx;
+          ctx.beginPath();
+          ctx.ellipse(ex, eyeY, eyeR, eyeR * bs, 0, 0, Math.PI * 2);
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(ex + s * eyeR * 0.12, eyeY, eyeR * 0.5, eyeR * 0.5 * bs, 0, 0, Math.PI * 2);
+          ctx.fillStyle = '#1a1c24';
+          ctx.fill();
+        });
+        // mouth
+        const my = cy + r * 0.28;
+        ctx.lineWidth = r * 0.07;
+        ctx.lineCap = 'round';
+        const status = this.statusState;
+        if (status === 'done') {
+          ctx.beginPath();
+          ctx.arc(cx, my - r * 0.04, r * 0.22, 0.12, Math.PI - 0.12);
+          ctx.strokeStyle = '#1a1c24';
+          ctx.stroke();
+        } else if (status === 'error') {
+          ctx.beginPath();
+          ctx.arc(cx, my + r * 0.08, r * 0.22, Math.PI + 0.12, -0.12);
+          ctx.strokeStyle = '#1a1c24';
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(cx - r * 0.14, my);
+          ctx.lineTo(cx + r * 0.14, my);
+          ctx.strokeStyle = '#1a1c24';
+          ctx.stroke();
+        }
+        // belly screen
+        const bsW = r * 1.5, bsH = r * 0.72, bsX = cx - bsW / 2, bsY = cy + r * 0.32;
+        _rrect(ctx, bsX, bsY, bsW, bsH, r * 0.1);
+        ctx.fillStyle = 'rgba(4,8,15,0.88)';
+        ctx.fill();
+        ctx.strokeStyle = this.bot.cssColor + '70';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        // LED
+        const lR = bsH * 0.13, lX = bsX + lR * 2.2, lY = bsY + lR * 2.2;
+        const lc = { idle: '#1a2a3a', running: '#1166ff', done: '#00bb44', error: '#ff2233' }[status] || '#1a2a3a';
+        ctx.beginPath();
+        ctx.arc(lX, lY, lR, 0, Math.PI * 2);
+        ctx.fillStyle = lc;
+        ctx.fill();
+        if (status !== 'idle') {
+          ctx.beginPath();
+          ctx.arc(lX, lY, lR * 1.8, 0, Math.PI * 2);
+          ctx.fillStyle = lc + '35';
+          ctx.fill();
+        }
+        // CAGR text
+        ctx.textAlign = 'right';
+        ctx.font = `bold ${Math.max(7, bsH * 0.24)}px "Courier New",monospace`;
+        if (this.cagrText) {
+          ctx.fillStyle = this.cagrText.startsWith('-') ? '#ff3355' : '#00e676';
+          ctx.fillText(this.cagrText, bsX + bsW - lR, bsY + bsH * 0.38);
+        } else if (status === 'running') {
+          ctx.fillStyle = '#4499ff';
+          ctx.fillText('···', bsX + bsW - lR, bsY + bsH * 0.38);
+        }
+        // sparkline
+        if (this.equityValues.length > 1) {
+          _sparkline(ctx, this.equityValues, bsX + lR * 2, bsY + bsH * 0.46, bsW - lR * 4, bsH * 0.44, this.bot.cssColor);
+        }
+        // running glow ring
+        if (status === 'running') {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
+          ctx.strokeStyle = this.bot.cssColor;
+          ctx.lineWidth = r * 0.07;
+          ctx.globalAlpha = 0.18 + 0.12 * Math.sin(t * 4);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+        // done sparkles
+        if (status === 'done' && this.flashA > 0) {
+          ctx.globalAlpha = this.flashA;
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + t * 1.5;
+            ctx.beginPath();
+            ctx.arc(cx + Math.cos(a) * r * 1.35, cy + Math.sin(a) * r * 1.35, r * 0.1, 0, Math.PI * 2);
+            ctx.fillStyle = this.bot.cssColor;
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+        // name label
+        const lblY = bsY + bsH + r * 0.3;
+        ctx.textAlign = 'center';
+        ctx.font = `bold ${Math.max(8, r * 0.36)}px "Courier New",monospace`;
+        ctx.fillStyle = this.bot.cssColor;
+        ctx.fillText(this.bot.name, cx, lblY);
+        if (this.cagrText) {
+          ctx.font = `${Math.max(7, r * 0.27)}px "Courier New",monospace`;
+          ctx.fillStyle = this.cagrText.startsWith('-') ? '#ff3355' : '#00e676';
+          ctx.fillText(this.cagrText + ' CAGR', cx, lblY + r * 0.36);
+        } else if (status === 'running') {
+          ctx.font = `${Math.max(7, r * 0.27)}px "Courier New",monospace`;
+          ctx.fillStyle = '#4499ff';
+          ctx.fillText('ANALYZING', cx, lblY + r * 0.36);
+        }
+        // zoom highlight
+        if (_zoomedBot === this.id) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 1.25, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+        this.lastBounds = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 + bsH + r * 0.7 };
+      }
+      hitTest(cx, cy) {
+        const b = this.lastBounds;
+        return cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h;
+      }
+    }
+
+    // ---------- Kitchen props & bot characters ----------
     const kitchenWays = [
-      {x:200,y:200},{x:400,y:200},{x:600,y:350},
-      {x:300,y:450},{x:700,y:500},{x:500,y:150},
+      { x: 0.15, y: 0.35 }, // fridge area (fractional)
+      { x: 0.35, y: 0.30 },
+      { x: 0.55, y: 0.50 },
+      { x: 0.25, y: 0.65 },
+      { x: 0.70, y: 0.65 },
+      { x: 0.50, y: 0.18 }
     ];
 
-    let botPositions = {};
-    function initBotPositions() {
-      BOTS.forEach((bot,i)=>{
-        const wp=kitchenWays[i%kitchenWays.length];
-        botPositions[bot.id]={x:wp.x,y:wp.y,targetX:wp.x,targetY:wp.y,color:bot.color||'#4ade80'};
+    const botsCharMap = new Map(); // id -> BotCharacter
+    function initBotCharacters() {
+      BOTS.forEach((bot, i) => {
+        const wp = kitchenWays[i % kitchenWays.length];
+        const char = new BotCharacter(bot.id, bot, wp.x, wp.y);
+        botsCharMap.set(bot.id, char);
       });
     }
 
@@ -222,237 +457,333 @@
       document.getElementById('btn-back').style.display = 'none';
     }
 
+    // Drawing loop
+    let lastTime = performance.now();
     function drawKitchen() {
-      ctx2d.clearRect(0,0,canvas.width,canvas.height);
-      const w=canvas.width, h=canvas.height;
-      ctx2d.fillStyle='#1e293b'; ctx2d.fillRect(0,0,w,h);
-      ctx2d.strokeStyle='#334155'; ctx2d.lineWidth=1;
-      for(let i=0;i<w;i+=80) for(let j=0;j<h;j+=80) ctx2d.strokeRect(i,j,80,80);
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+      const w = canvas.width, h = canvas.height;
 
-      ctx2d.fillStyle='#475569'; ctx2d.fillRect(160,160,80,120);
-      ctx2d.fillStyle='#94a3b8'; ctx2d.font='12px sans-serif';
-      ctx2d.fillText('❄️ Fridge',170,220);
-
-      ctx2d.fillStyle='#78350f'; ctx2d.fillRect(360,160,120,40);
-      ctx2d.fillStyle='#fef3c7'; ctx2d.fillText('Counter',370,185);
-
-      ctx2d.fillStyle='#92400e'; ctx2d.fillRect(560,310,120,50);
-      ctx2d.fillStyle='#fef3c7'; ctx2d.fillText('Bar',580,338);
-      ctx2d.fillStyle='#334155';
-      for(let sx=580;sx<=660;sx+=40){ctx2d.beginPath();ctx2d.arc(sx+10,370,14,0,Math.PI*2);ctx2d.fill();}
-
-      for(let id in botPositions){
-        const p=botPositions[id]; if(!p) continue;
-        const dx=p.targetX-p.x, dy=p.targetY-p.y;
-        if(Math.sqrt(dx*dx+dy*dy)>1){p.x+=dx*0.05;p.y+=dy*0.05;}
-        ctx2d.beginPath(); ctx2d.arc(p.x,p.y,14,0,Math.PI*2);
-        ctx2d.fillStyle=p.color; ctx2d.fill();
-        ctx2d.strokeStyle='#fff'; ctx2d.lineWidth=2; ctx2d.stroke();
-        ctx2d.fillStyle='#fff'; ctx2d.font='bold 10px sans-serif'; ctx2d.textAlign='center';
-        ctx2d.fillText(id.substring(0,2).toUpperCase(),p.x,p.y+4);
-        ctx2d.font='9px sans-serif';
-        ctx2d.fillText(STATUS[id]||'idle',p.x,p.y-20);
-        if(_zoomedBot===id){
-          ctx2d.beginPath(); ctx2d.arc(p.x,p.y,22,0,Math.PI*2);
-          ctx2d.strokeStyle='#facc15'; ctx2d.lineWidth=3; ctx2d.stroke();
+      // Background floor
+      ctx2d.fillStyle = '#1e293b';
+      ctx2d.fillRect(0, 0, w, h);
+      ctx2d.strokeStyle = '#334155';
+      ctx2d.lineWidth = 1;
+      for (let i = 0; i < w; i += 80) {
+        for (let j = 0; j < h; j += 80) {
+          ctx2d.strokeRect(i, j, 80, 80);
         }
       }
+
+      // Kitchen props (static, positioned fractionally)
+      const fridgeX = w * 0.12, fridgeY = h * 0.28;
+      ctx2d.fillStyle = '#475569';
+      ctx2d.fillRect(fridgeX, fridgeY, w * 0.1, h * 0.18);
+      ctx2d.fillStyle = '#94a3b8';
+      ctx2d.font = '12px sans-serif';
+      ctx2d.fillText('Fridge', fridgeX + 10, fridgeY + 60);
+
+      const counterX = w * 0.32, counterY = h * 0.26;
+      ctx2d.fillStyle = '#78350f';
+      ctx2d.fillRect(counterX, counterY, w * 0.12, h * 0.06);
+      ctx2d.fillStyle = '#fef3c7';
+      ctx2d.fillText('Counter', counterX + 8, counterY + 30);
+
+      const barX = w * 0.52, barY = h * 0.44;
+      ctx2d.fillStyle = '#92400e';
+      ctx2d.fillRect(barX, barY, w * 0.12, h * 0.06);
+      ctx2d.fillStyle = '#fef3c7';
+      ctx2d.fillText('Bar', barX + 8, barY + 28);
+
+      // Update and draw bots
+      botsCharMap.forEach((char, id) => {
+        char.statusState = STATUS[id] || 'idle';
+        char.update(dt, now / 1000, w, h);
+        char.draw(ctx2d, now / 1000, w, h);
+      });
+
+      requestAnimationFrame(drawKitchen);
     }
+    drawKitchen();
 
-    function animate2D(){ drawKitchen(); requestAnimationFrame(animate2D); }
-    animate2D();
-
-    // ===== GLOBAL STATE =====
+    // ========== GLOBAL STATE ==========
     const BOTS = [
-      {id:'scout',  name:'Scout',  color:'#4ade80',source:'yahoo'},
-      {id:'trend',  name:'Trend',  color:'#f97316',source:'alpha'},
-      {id:'meanrev',name:'MeanRev',color:'#a78bfa',source:'eodhd'},
+      { id: 'scout', name: 'Scout', cssColor: '#4ade80', source: 'yahoo' },
+      { id: 'trend', name: 'Trend', cssColor: '#f97316', source: 'alpha' },
+      { id: 'meanrev', name: 'MeanRev', cssColor: '#a78bfa', source: 'eodhd' }
     ];
-    const ST     = {balance:10000,trades:[],selectedBot:null};
-    const STATUS = {scout:'idle',trend:'idle',meanrev:'idle'};
-    const SOURCES= ['yahoo','alpha','eodhd'];
-    const store  = {marketData:{},research:{}};
+    const ST = { balance: 10000, trades: [], selectedBot: null };
+    const STATUS = { scout: 'idle', trend: 'idle', meanrev: 'idle' };
+    const SOURCES = ['yahoo', 'alpha', 'eodhd'];
+    const store = { marketData: {}, research: {} };
 
-    // ===== TOAST / LOG / BADGE / RAIN =====
-    function toast(msg){
-      const el=document.getElementById('toast');
-      el.textContent=msg; el.classList.add('show');
-      setTimeout(()=>el.classList.remove('show'),2000);
+    // ========== TOAST, LOG, BADGE, MONEY RAIN ==========
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2000);
     }
-    function setLog(msg){ document.getElementById('logbar').textContent='Log: '+msg; }
-    function updateBadge(botId,status){ STATUS[botId]=status; updateSidebar(); }
-    function moneyRain(){
-      const rain=document.getElementById('rain');
-      const emojis=['💵','💸','💰','🪙'];
-      for(let i=0;i<30;i++){
-        const drop=document.createElement('div');
-        drop.className='raindrop';
-        drop.textContent=emojis[Math.floor(Math.random()*emojis.length)];
-        drop.style.left=Math.random()*100+'%';
-        drop.style.animationDuration=(Math.random()*2+1.5)+'s';
-        drop.style.animationDelay=Math.random()*0.5+'s';
+    function setLog(msg) {
+      document.getElementById('logbar').textContent = 'Log: ' + msg;
+    }
+    function updateBadge(botId, status) {
+      STATUS[botId] = status;
+      if (botsCharMap.has(botId)) botsCharMap.get(botId).statusState = status;
+      updateSidebar();
+    }
+    function moneyRain() {
+      const rain = document.getElementById('rain');
+      const emojis = ['&#x1F4B5;','&#x1F4B8;','&#x1F4B0;','&#x1FA99;'];
+      for (let i=0; i<30; i++) {
+        const drop = document.createElement('div');
+        drop.className = 'raindrop';
+        drop.innerHTML = emojis[Math.floor(Math.random()*emojis.length)];
+        drop.style.left = Math.random()*100 + '%';
+        drop.style.animationDuration = (Math.random()*2 + 1.5) + 's';
+        drop.style.animationDelay = Math.random()*0.5 + 's';
         rain.appendChild(drop);
-        drop.addEventListener('animationend',()=>drop.remove());
+        drop.addEventListener('animationend', () => drop.remove());
       }
     }
 
-    // ===== MARKET & RESEARCH =====
-    async function fetchMarket(){ return {spy:450.25,qqq:380.10,change:'+1.2%'}; }
-    function renderMarket(data){
-      document.getElementById('marketContent').innerHTML=
-        `<div>SPY: $${data.spy} (${data.change})</div><div>QQQ: $${data.qqq}</div>`;
+    // ========== MARKET & RESEARCH ==========
+    async function fetchMarket() {
+      return { spy: 450.25, qqq: 380.10, change: '+1.2%' };
     }
-    async function fetchResearch(source){ return {source,sentiment:'bullish',confidence:0.78}; }
-    function renderResearch(data){
-      document.getElementById('researchContent').innerHTML=
-        `<div>Source: ${data.source}</div><div>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</div>`;
+    function renderMarket(data) {
+      document.getElementById('marketContent').innerHTML = `
+        <div>SPY: $${data.spy} (${data.change})</div>
+        <div>QQQ: $${data.qqq}</div>
+      `;
     }
-    function escapeHtml(str){
-      return String(str).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
+    async function fetchResearch(source) {
+      return { source, sentiment: 'bullish', confidence: 0.78 };
+    }
+    function renderResearch(data) {
+      document.getElementById('researchContent').innerHTML = `
+        <div>Source: ${data.source}</div>
+        <div>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</div>
+      `;
+    }
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
     }
 
-    // ===== RESEARCH DRAWER =====
-    function openResearch(source){
+    // ========== RESEARCH DRAWER ==========
+    function openResearch(source) {
       document.getElementById('researchDrawer').classList.add('open');
-      const content=document.getElementById('drawerContent');
-      content.innerHTML=`<h2>${escapeHtml(source)} Research</h2><p>Loading...</p>`;
-      fetchResearch(source).then(data=>{
-        content.innerHTML=`<h2>${escapeHtml(source)}</h2><p>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</p>`;
+      const content = document.getElementById('drawerContent');
+      content.innerHTML = `<h2>${escapeHtml(source)} Research</h2><p>Loading...</p>`;
+      fetchResearch(source).then(data => {
+        content.innerHTML = `<h2>${escapeHtml(source)}</h2><p>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</p>`;
       });
     }
-    function closeResearch(){ document.getElementById('researchDrawer').classList.remove('open'); }
-    function runScoutBacktest(){
-      updateBadge('scout','backtesting');
-      setTimeout(()=>{ updateBadge('scout','idle'); toast('Scout backtest complete'); },3000);
+    function closeResearch() {
+      document.getElementById('researchDrawer').classList.remove('open');
     }
-    function renderScoutBacktest(){}
 
-    // ===== ASSIGN STRIP =====
-    let currentStrip=null;
-    function toggleStrip(botId){
-      if(currentStrip===botId){document.getElementById('assignStrip').style.display='none';currentStrip=null;}
-      else{currentStrip=botId;buildAssignStrip(botId);document.getElementById('assignStrip').style.display='flex';}
+    function runScoutBacktest() {
+      updateBadge('scout', 'backtesting');
+      setTimeout(() => { updateBadge('scout', 'idle'); toast('Scout backtest complete'); }, 3000);
     }
-    function makeChip(source){
-      const chip=document.createElement('div');
-      chip.className='chip';chip.textContent=source;chip.draggable=true;
-      chip.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',source));
+    function renderScoutBacktest() {}
+
+    // ========== ASSIGN STRIP ==========
+    let currentStrip = null;
+    function toggleStrip(botId) {
+      if (currentStrip === botId) {
+        document.getElementById('assignStrip').style.display = 'none';
+        currentStrip = null;
+      } else {
+        currentStrip = botId;
+        buildAssignStrip(botId);
+        document.getElementById('assignStrip').style.display = 'flex';
+      }
+    }
+    function makeChip(source) {
+      const chip = document.createElement('div');
+      chip.className = 'chip';
+      chip.textContent = source;
+      chip.draggable = true;
+      chip.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', source));
       return chip;
     }
-    function moveChipToZone(zone,source){ toast(`Assigned ${source} to ${zone}`); assignBotSource(currentStrip,source); }
-    function assignBotSource(botId,source){
-      const bot=BOTS.find(b=>b.id===botId); if(bot) bot.source=source;
-      updateSidebar(); setLog(`${botId} source -> ${source}`);
+    function moveChipToZone(zone, source) {
+      toast(`Assigned ${source} to ${zone}`);
+      assignBotSource(currentStrip, source);
     }
-    function buildAssignStrip(botId){
-      const strip=document.getElementById('assignStrip'); strip.innerHTML='';
-      SOURCES.forEach(src=>strip.appendChild(makeChip(src)));
+    function assignBotSource(botId, source) {
+      const bot = BOTS.find(b => b.id === botId);
+      if (bot) bot.source = source;
+      updateSidebar();
+      setLog(`${botId} source -> ${source}`);
+    }
+    function buildAssignStrip(botId) {
+      const strip = document.getElementById('assignStrip');
+      strip.innerHTML = '';
+      SOURCES.forEach(src => {
+        const chip = makeChip(src);
+        strip.appendChild(chip);
+      });
     }
 
-    // ===== SIDEBAR =====
-    function buildSidebarRows(){
-      const container=document.getElementById('sidebarRows'); container.innerHTML='';
-      BOTS.forEach(bot=>{
-        const row=document.createElement('div'); row.className='sidebar-row';
-        const ind=document.createElement('div');
-        ind.className='bot-indicator '+(STATUS[bot.id]==='idle'?'':'off');
-        ind.id='ind-'+bot.id; row.appendChild(ind);
-        const info=document.createElement('span');
-        info.textContent=bot.name+' ('+bot.source+')'; row.appendChild(info);
-        row.addEventListener('click',()=>{ openDetail(bot.id); zoomTo(bot.id); });
+    // ========== SIDEBAR ==========
+    function buildSidebarRows() {
+      const container = document.getElementById('sidebarRows');
+      container.innerHTML = '';
+      BOTS.forEach(bot => {
+        const row = document.createElement('div');
+        row.className = 'sidebar-row';
+        const indicator = document.createElement('div');
+        indicator.className = 'bot-indicator ' + (STATUS[bot.id]==='idle'?'':'off');
+        indicator.id = 'ind-' + bot.id;
+        row.appendChild(indicator);
+        const info = document.createElement('span');
+        info.textContent = bot.name + ' (' + bot.source + ')';
+        row.appendChild(info);
+        row.addEventListener('click', () => { openDetail(bot.id); zoomTo(bot.id); });
         container.appendChild(row);
       });
     }
-    function updateSidebar(){
-      BOTS.forEach(bot=>{
-        const ind=document.getElementById('ind-'+bot.id);
-        if(ind) ind.className='bot-indicator '+(STATUS[bot.id]==='idle'?'':'off');
+    function updateSidebar() {
+      BOTS.forEach(bot => {
+        const ind = document.getElementById('ind-' + bot.id);
+        if (ind) ind.className = 'bot-indicator ' + (STATUS[bot.id]==='idle'?'':'off');
       });
     }
-    function toggleSidebar(){
+    function toggleSidebar() {
       document.getElementById('sidebar').classList.toggle('open');
       document.body.classList.toggle('sidebar-open');
     }
 
-    // ===== DETAIL PANEL =====
-    function openDetail(botId){
-      ST.selectedBot=botId;
-      document.getElementById('detailModal').style.display='block';
+    // ========== DETAIL PANEL ==========
+    function openDetail(botId) {
+      ST.selectedBot = botId;
+      document.getElementById('detailModal').style.display = 'block';
       refreshDetail(botId);
     }
-    function closeDetail(){ document.getElementById('detailModal').style.display='none'; }
-    function refreshDetail(botId){
-      const bot=BOTS.find(b=>b.id===botId);
-      document.getElementById('detailContent').innerHTML=
-        `<h2>${bot.name} Detail</h2><p>Status: ${STATUS[botId]}</p><p>Source: ${bot.source}</p>`;
+    function closeDetail() {
+      document.getElementById('detailModal').style.display = 'none';
+    }
+    function refreshDetail(botId) {
+      const bot = BOTS.find(b => b.id === botId);
+      document.getElementById('detailContent').innerHTML = `
+        <h2>${bot.name} Detail</h2>
+        <p>Status: ${STATUS[botId]}</p>
+        <p>Source: ${bot.source}</p>
+      `;
       drawChart(botId);
     }
-    function drawChart(botId){
-      const canvasEl=document.getElementById('eqChart'); if(!canvasEl) return;
-      const ctx=canvasEl.getContext('2d');
+    function drawChart(botId) {
+      const canvasEl = document.getElementById('eqChart');
+      if (!canvasEl) return;
+      const ctx = canvasEl.getContext('2d');
       ctx.clearRect(0,0,canvasEl.width,canvasEl.height);
-      ctx.fillStyle='#334155'; ctx.fillRect(0,0,canvasEl.width,canvasEl.height);
-      ctx.strokeStyle='#4ade80'; ctx.beginPath();
-      ctx.moveTo(20,150);ctx.lineTo(100,80);ctx.lineTo(200,120);ctx.lineTo(300,60);ctx.lineTo(380,100);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(0,0,canvasEl.width,canvasEl.height);
+      ctx.strokeStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.moveTo(20,150);
+      ctx.lineTo(100,80);
+      ctx.lineTo(200,120);
+      ctx.lineTo(300,60);
+      ctx.lineTo(380,100);
       ctx.stroke();
     }
 
-    // ===== RUN BOT / RUN ALL =====
-    function runBot(id){
-      if(!STATUS[id]||STATUS[id]!=='idle') return;
-      updateBadge(id,'running'); setLog(`Bot ${id} started`);
-      const wp=kitchenWays[Math.floor(Math.random()*kitchenWays.length)];
-      if(botPositions[id]){botPositions[id].targetX=wp.x;botPositions[id].targetY=wp.y;}
-      setTimeout(()=>{ updateBadge(id,'idle'); setLog(`Bot ${id} finished`); moneyRain(); },4000);
+    // ========== RUN BOT / RUN ALL ==========
+    function runBot(id) {
+      if (!STATUS[id] || STATUS[id] !== 'idle') return;
+      updateBadge(id, 'running');
+      setLog(`Bot ${id} started`);
+      // animate character movement: shift rx a little
+      const char = botsCharMap.get(id);
+      if (char) {
+        char.rx = Math.min(0.85, Math.max(0.1, char.rx + (Math.random() - 0.5) * 0.12));
+        char.ry = Math.min(0.8, Math.max(0.2, char.ry + (Math.random() - 0.5) * 0.1));
+      }
+      setTimeout(() => {
+        updateBadge(id, 'idle');
+        setLog(`Bot ${id} finished`);
+        moneyRain();
+        if (char) char.flashA = 1.0;
+      }, 4000);
     }
-    function runAll(){ BOTS.forEach(bot=>runBot(bot.id)); }
-
-    function resetData(){
-      ST.balance=10000; ST.trades=[];
-      STATUS.scout=STATUS.trend=STATUS.meanrev='idle';
-      updateSidebar(); toast('Data reset');
+    function runAll() {
+      BOTS.forEach(bot => runBot(bot.id));
     }
 
-    // ===== EVENT BINDINGS =====
-    document.getElementById('toggleSidebarBtn').addEventListener('click',toggleSidebar);
-    document.getElementById('closeResearchBtn').addEventListener('click',closeResearch);
-    document.getElementById('closeDetailBtn').addEventListener('click',closeDetail);
-    document.getElementById('mobSidebarBtn')?.addEventListener('click',toggleSidebar);
-    document.getElementById('mobRunAllBtn')?.addEventListener('click',runAll);
+    // ========== d-reset handler ==========
+    function resetData() {
+      ST.balance = 10000;
+      ST.trades = [];
+      STATUS.scout = STATUS.trend = STATUS.meanrev = 'idle';
+      botsCharMap.forEach(c => c.statusState = 'idle');
+      updateSidebar();
+      toast('Data reset');
+    }
 
-    document.addEventListener('keydown',e=>{
-      if(e.key==='Escape'){ closeDetail(); closeResearch(); zoomOut(); }
-      if(e.ctrlKey&&e.key==='s'){ e.preventDefault(); toggleSidebar(); }
-      if(e.ctrlKey&&e.key==='r'){ e.preventDefault(); runAll(); }
+    // ========== EVENT BINDINGS ==========
+    document.getElementById('toggleSidebarBtn').addEventListener('click', toggleSidebar);
+    document.getElementById('closeResearchBtn').addEventListener('click', closeResearch);
+    document.getElementById('closeDetailBtn').addEventListener('click', closeDetail);
+    document.getElementById('mobSidebarBtn')?.addEventListener('click', toggleSidebar);
+    document.getElementById('mobRunAllBtn')?.addEventListener('click', runAll);
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeDetail();
+        closeResearch();
+        zoomOut();
+      }
+      if (e.ctrlKey && e.key === 's') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+      if (e.ctrlKey && e.key === 'r') {
+        e.preventDefault();
+        runAll();
+      }
     });
 
-    document.addEventListener('dblclick',e=>{
-      if(e.target===document.body||e.target===canvas) resetData();
+    document.addEventListener('dblclick', (e) => {
+      if (e.target === document.body || e.target === canvas) {
+        resetData();
+      }
     });
 
-    if('serviceWorker' in navigator){
-      window.addEventListener('load',()=>{
-        navigator.serviceWorker.register('/static/sw.js').catch(()=>{});
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/sw.js').then(reg => {
+          console.log('SW registered:', reg.scope);
+        }).catch(err => console.error('SW registration failed:', err));
       });
     }
 
-    let _firstFrameDone=false;
-    function hideLoading(){
-      const loader=document.getElementById('loadingScreen');
-      if(loader) loader.style.display='none';
-      _firstFrameDone=true;
+    let _firstFrameDone = false;
+    function hideLoading() {
+      const loader = document.getElementById('loadingScreen');
+      if (loader) loader.style.display = 'none';
+      _firstFrameDone = true;
     }
-
-    let openBot=null, eqChart=document.getElementById('eqChart'), lastTouch=0;
-
-    setTimeout(()=>{
+    setTimeout(() => {
       hideLoading();
       fetchMarket().then(renderMarket);
       fetchResearch('yahoo').then(renderResearch);
       buildSidebarRows();
       updateSidebar();
-      initBotPositions();
-    },100);
+      initBotCharacters();
+    }, 100);
+
+    let openBot = null;
+    let eqChart = document.getElementById('eqChart');
+    let lastTouch = 0;
   </script>
+
+  <div id="assignStrip" style="display:none; position:fixed; bottom:100px; left:16px; background:rgba(30,41,59,0.95); padding:12px; border-radius:12px; z-index:150; gap:8px; flex-wrap:wrap;"></div>
+  <div id="loadingScreen" style="position:fixed; inset:0; background:#0a0f1a; display:flex; align-items:center; justify-content:center; z-index:9999; color:white; font-size:24px;">Loading...</div>
 </body>
 </html>
