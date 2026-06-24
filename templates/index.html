@@ -63,8 +63,13 @@
 
     /* ── LEFT SIDEBAR ── */
     #sidebar {
-      width: var(--sidebar-w); flex-shrink: 0; background: var(--surface);
-      border-right: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column;
+      width: var(--sidebar-w); flex-shrink: 0;
+      background: rgba(255,255,255,0.82);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border-right: 1px solid rgba(255,255,255,0.5);
+      box-shadow: 2px 0 16px rgba(31,38,135,0.04);
+      overflow-y: auto; display: flex; flex-direction: column;
     }
     #sidebar::-webkit-scrollbar { width: 3px; }
     #sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
@@ -136,8 +141,27 @@
 
     /* ── RIGHT DETAIL PANEL ── */
     #detail {
-      width: var(--detail-w); flex-shrink: 0; background: var(--surface);
-      border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden;
+      width: var(--detail-w); flex-shrink: 0;
+      background: rgba(255,255,255,0.82);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border-left: 1px solid rgba(255,255,255,0.5);
+      box-shadow: -2px 0 16px rgba(31,38,135,0.04);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+
+    /* ── STATION PILLS (3D scene overlay) ── */
+    .station-pill {
+      position: absolute; transform: translate(-50%, -100%);
+      background: rgba(255,255,255,0.9);
+      backdrop-filter: blur(12px) saturate(140%);
+      -webkit-backdrop-filter: blur(12px) saturate(140%);
+      border: 1px solid rgba(255,255,255,0.65);
+      border-radius: 8px; padding: 3px 9px;
+      font-size: 8px; font-weight: 800; letter-spacing: 0.12em;
+      text-transform: uppercase; color: #374151;
+      pointer-events: none; white-space: nowrap;
+      box-shadow: 0 4px 16px rgba(31,38,135,0.10);
     }
     .dt-head {
       padding: 12px 14px 8px; border-bottom: 1px solid var(--border); flex-shrink: 0;
@@ -460,11 +484,20 @@
     bot1:'#3b82f6', bot2:'#22c55e', bot3:'#f97316',
     bot4:'#a855f7', bot5:'#ef4444', bot6:'#ca8a04'
   };
-  const BOT_POSITIONS = {
-    bot1:[-3,0,-2.5], bot2:[0,0,-2.5], bot3:[3,0,-2.5],
-    bot4:[-3,0, 2.0], bot5:[0,0, 2.0], bot6:[3,0, 2.0]
-  };
   const SOURCE_MAP = { bot1:'gld_live', bot2:'gld_live', bot3:'gld_live', bot4:'garch', bot5:'gld_live', bot6:'synthetic' };
+
+  // Nav nodes: named positions agents walk between
+  const NAV_NODES = {
+    desk_bot1:  [-3, 0, -1.2], desk_bot2: [0, 0, -1.2], desk_bot3: [3, 0, -1.2],
+    desk_bot4:  [-3, 0,  2.3], desk_bot5: [0, 0,  2.3], desk_bot6: [3, 0,  2.3],
+    whiteboard: [-1,  0, -3.6], kanban:    [1.8, 0, -3.6],
+    vault:      [-3.8,0, -3.6], lounge:    [3.6, 0,  3.8],
+    security:   [4.2, 0,  0  ], hub:       [0,   0,  0  ]
+  };
+  const RUNNING_DEST = {
+    bot1: 'whiteboard', bot2: 'kanban', bot3: 'kanban',
+    bot4: 'vault',      bot5: 'whiteboard', bot6: 'lounge'
+  };
 
   // ─── STATE ─────────────────────────────────────────────────────────────────
   let botsData     = {};    // from /api/bots
@@ -476,8 +509,80 @@
 
   // ─── THREE.JS SCENE ────────────────────────────────────────────────────────
   let renderer, scene, camera, animId;
-  const agentMeshes = {};   // botId → { capsule, head, desk, ring }
+  const agentControllers = {};   // botId → AgentController
   const clock3 = { t: 0 };
+
+  // ── AgentController: IDLE/WALKING/INTERACTING state machine ───────────────
+  class AgentController {
+    constructor(id) {
+      this.id = id;
+      this.state = 'IDLE';
+      const home = NAV_NODES['desk_' + id];
+      this.pos = new THREE.Vector3(...home);
+      this.target = this.pos.clone();
+      this.breathPhase = Object.keys(BOT_COLORS).indexOf(id) * 0.72;
+      this.walkPhase = 0;
+      this.meshes = null;
+      this._prevStatus = null;
+    }
+
+    setTarget(nodeName) {
+      const n = NAV_NODES[nodeName];
+      if (n) this.target.set(n[0], n[1], n[2]);
+    }
+
+    update(dt, t, status) {
+      if (status !== this._prevStatus) {
+        if (status === 'running') {
+          this.setTarget(RUNNING_DEST[this.id] || 'hub');
+        } else {
+          this.setTarget('desk_' + this.id);
+        }
+        this._prevStatus = status;
+      }
+      const m = this.meshes;
+      if (!m) return;
+
+      const dist = this.pos.distanceTo(this.target);
+      if (dist > 0.08) {
+        // WALKING: slerp rotation + lerp position + bounce
+        this.state = 'WALKING';
+        const dir = new THREE.Vector3().subVectors(this.target, this.pos);
+        dir.y = 0;
+        if (dir.length() > 0.001) {
+          dir.normalize();
+          const tQ = new THREE.Quaternion().setFromUnitVectors(
+            new THREE.Vector3(0, 0, 1), dir
+          );
+          m.group.quaternion.slerp(tQ, Math.min(dt * 8, 1));
+        }
+        this.pos.lerp(this.target, Math.min(dt * 2.5, 1));
+        m.group.position.copy(this.pos);
+        this.walkPhase += dt * 12;
+        const bounce = Math.abs(Math.sin(this.walkPhase)) * 0.08;
+        m.body.position.y = bounce;
+        m.head.position.y = m.headBaseY + bounce;
+        m.body.scale.set(1, 1, 1);
+      } else {
+        // IDLE or INTERACTING: squash-and-stretch breathing
+        this.state = status === 'running' ? 'INTERACTING' : 'IDLE';
+        const breath = Math.sin(t * 1.8 + this.breathPhase);
+        m.body.position.y = 0;
+        m.body.scale.set(1 - breath * 0.012, 1 + breath * 0.025, 1 - breath * 0.012);
+        m.head.position.y = m.headBaseY + breath * 0.01;
+      }
+
+      // Ring color by status
+      const rc = { idle:0x9ca3af, running:0x3b82f6, done:0x22c55e, error:0xef4444 }[status] || 0x9ca3af;
+      m.ring.material.color.setHex(rc);
+      m.ring.material.emissive.setHex(rc);
+      m.ring.material.emissiveIntensity = status === 'idle' ? 0.2 : 0.5 + Math.sin(t * 4) * 0.15;
+      m.body.material.emissiveIntensity = status === 'running' ? 0.22 + Math.sin(t * 3) * 0.04 : 0.06;
+
+      const sc = selectedBot === this.id ? 1 + 0.015 * Math.sin(t * 3) : 1;
+      m.group.scale.setScalar(sc);
+    }
+  }
 
   function initThree() {
     const wrap   = document.getElementById('scene-wrap');
@@ -500,26 +605,26 @@
     camera.position.set(10, 10, 10);
     camera.lookAt(0, 0, 0);
 
-    // Lights
-    const amb = new THREE.AmbientLight(0xffffff, 0.85);
-    scene.add(amb);
-    const sun = new THREE.DirectionalLight(0xffffff, 0.9);
-    sun.position.set(-6, 12, 8);
+    // Lights — hemisphere sky/ground + soft key + fill
+    const hemi = new THREE.HemisphereLight(0xe8f4ff, 0xf0ece4, 0.72);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xfff5e8, 1.08);
+    sun.position.set(-5, 14, 7);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024; sun.shadow.mapSize.height = 1024;
-    sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 40;
-    sun.shadow.camera.left = -8; sun.shadow.camera.right = 8;
-    sun.shadow.camera.top = 8; sun.shadow.camera.bottom = -8;
-    sun.shadow.radius = 3;
+    sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048;
+    sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 50;
+    sun.shadow.camera.left = -9; sun.shadow.camera.right = 9;
+    sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -9;
+    sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0xd0e8ff, 0.3);
-    fill.position.set(5, 4, -5);
+    const fill = new THREE.DirectionalLight(0xd0e8ff, 0.42);
+    fill.position.set(6, 5, -4);
     scene.add(fill);
 
     buildRoom();
     buildAgents();
 
-    // Raycasting for clicks
+    // Raycasting for clicks — traverse all agent group meshes
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
     canvas.addEventListener('click', e => {
@@ -527,10 +632,14 @@
       mouse.x = ((e.clientX - rect.left) / rect.width)  * 2 - 1;
       mouse.y = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
-      const hits = raycaster.intersectObjects(Object.values(agentMeshes).map(m => m.capsule));
+      const clickables = [];
+      Object.values(agentControllers).forEach(ctrl => {
+        if (ctrl.meshes) ctrl.meshes.group.traverse(m => { if (m.isMesh) clickables.push(m); });
+      });
+      const hits = raycaster.intersectObjects(clickables);
       if (hits.length) {
-        const id = hits[0].object.userData.botId;
-        selectBot(id);
+        const bid = hits[0].object.userData.botId;
+        if (bid) selectBot(bid);
       }
     });
 
@@ -538,52 +647,116 @@
     animate(0);
   }
 
+  // Station label world positions for CSS overlay
+  const STATION_LABELS = [
+    { text: 'VAULT',      pos: new THREE.Vector3(-3.8, 2.0, -4.4) },
+    { text: 'WHITEBOARD', pos: new THREE.Vector3(-1,   2.1, -4.9) },
+    { text: 'KANBAN',     pos: new THREE.Vector3(1.8,  2.1, -4.9) },
+    { text: 'SECURITY',   pos: new THREE.Vector3(4.5,  1.9, 0)    },
+    { text: 'LOUNGE',     pos: new THREE.Vector3(3.5,  1.1, 3.5)  },
+  ];
+
   function buildRoom() {
-    // Floor — 10×10 grid
-    const floorGeo = new THREE.PlaneGeometry(10, 10);
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f6, roughness: 0.9, metalness: 0 });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
+    // Floor
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f6, roughness: 0.88, metalness: 0 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), floorMat);
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     scene.add(floor);
-
-    // Grid lines on floor
     const grid = new THREE.GridHelper(10, 10, 0xd1d5db, 0xe2e5ea);
-    grid.position.y = 0.001;
-    scene.add(grid);
+    grid.position.y = 0.001; scene.add(grid);
 
-    // North wall (z = -5)
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf9fafb, roughness: 0.8, metalness: 0 });
-    const wN = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 0.12), wallMat.clone());
-    wN.position.set(0, 1, -5);
-    wN.castShadow = true; wN.receiveShadow = true;
-    scene.add(wN);
+    // Walls
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fb, roughness: 0.85, metalness: 0 });
+    const wN = new THREE.Mesh(new THREE.BoxGeometry(12, 2.6, 0.1), wallMat);
+    wN.position.set(0, 1.3, -5); wN.receiveShadow = true; scene.add(wN);
+    const wW = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.6, 12), wallMat.clone());
+    wW.position.set(-5, 1.3, 0); wW.receiveShadow = true; scene.add(wW);
 
-    // West wall (x = -5)
-    const wW = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2, 10), wallMat.clone());
-    wW.position.set(-5, 1, 0);
-    wW.castShadow = true; wW.receiveShadow = true;
-    scene.add(wW);
+    // ── VAULT (north-west corner) ─────────────────────────────────────────
+    const vaultBody = addBox(1.1, 1.2, 0.7, 0xb0b8c4, -3.8, 0.6, -4.4);
+    vaultBody.material.metalness = 0.45; vaultBody.material.roughness = 0.3;
+    // Door
+    const door = addBox(0.85, 0.95, 0.07, 0x8a9ab0, -3.8, 0.62, -4.07);
+    door.material.metalness = 0.6; door.material.roughness = 0.25;
+    // Round handle (torus)
+    const handle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.19, 0.038, 8, 20),
+      new THREE.MeshStandardMaterial({ color: 0xc8a850, metalness: 0.85, roughness: 0.18 })
+    );
+    handle.position.set(-3.8, 0.65, -4.02); scene.add(handle);
+    // Spokes
+    for (let i = 0; i < 4; i++) {
+      const s = addBox(0.28, 0.028, 0.028, 0xc8a850, -3.8, 0.65, -4.02);
+      s.material.metalness = 0.8;
+      s.rotation.z = i * Math.PI / 4;
+    }
 
-    // Furniture labels on north wall (decorative stripes)
-    const stripes = [
-      { x: -3, label: 'VAULT' },
-      { x:  0, label: 'WHITEBOARD' },
-      { x:  3, label: 'KANBAN' },
-    ];
-    stripes.forEach(s => {
-      const planeGeo = new THREE.PlaneGeometry(1.4, 0.6);
-      const planeMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.95 });
-      const plane = new THREE.Mesh(planeGeo, planeMat);
-      plane.position.set(s.x, 1.2, -4.93);
-      scene.add(plane);
+    // ── WHITEBOARD (north-center) ──────────────────────────────────────────
+    addBox(2.1, 1.4, 0.06, 0xd4d9e2, -1, 1.2, -4.95);       // frame
+    addBox(1.88, 1.2, 0.04, 0xfafcff, -1, 1.22, -4.91);      // surface
+    addBox(1.88, 0.06, 0.14, 0xd4d9e2, -1, 0.56, -4.86);     // tray
+    // Marker scribbles (colored thin boxes on board)
+    [[0.3,'#3b82f6'],[-0.4,'#22c55e'],[0,'#ef4444']].forEach(([ox, c]) => {
+      const sc = addBox(0.38, 0.04, 0.02, parseInt(c.replace('#',''),16), -1+ox, 1.1, -4.88);
+      sc.material.roughness = 0.4;
     });
 
-    // Lounge area (south-east corner)
-    addBox(2.5, 0.25, 2, 0xdde3ec, 3.5, 0.125, 3);
+    // ── KANBAN WALL (north-east) ───────────────────────────────────────────
+    addBox(2.1, 1.4, 0.06, 0xd4d9e2, 1.8, 1.2, -4.95);
+    addBox(1.88, 1.2, 0.04, 0xf3f4f6, 1.8, 1.22, -4.91);
+    // Cards: 3 columns × 2 rows
+    const cardCols = [0x3b82f6, 0x22c55e, 0xf97316, 0xa855f7, 0xef4444, 0xca8a04];
+    cardCols.forEach((c, i) => {
+      const col = i % 3, row = Math.floor(i / 3);
+      addBox(0.42, 0.3, 0.03, c, 0.95 + col * 0.57, 1.45 - row * 0.42, -4.87);
+    });
 
-    // Data feed terminal (east wall, decorative)
-    addBox(0.2, 1.5, 1.5, 0xe8ecf2, 4.9, 0.75, 0);
+    // ── SECURITY GATE (east side) ──────────────────────────────────────────
+    const pillarMat = { color: 0xb0b8c4, metalness: 0.5, roughness: 0.3 };
+    const p1 = addBox(0.12, 1.45, 0.12, 0xb0b8c4, 4.5, 0.72, -0.62);
+    const p2 = addBox(0.12, 1.45, 0.12, 0xb0b8c4, 4.5, 0.72,  0.62);
+    [p1, p2].forEach(p => { p.material.metalness = 0.5; p.material.roughness = 0.3; });
+    // Crossbar (glows yellow)
+    const bar = addBox(0.08, 0.06, 1.24, 0xca8a04, 4.5, 1.43, 0);
+    bar.material.emissive = new THREE.Color(0xca8a04);
+    bar.material.emissiveIntensity = 0.35;
+    // Light strips on pillars
+    [p1, p2].forEach(p => {
+      const strip = addBox(0.04, 1.2, 0.04, 0x3b82f6, p.position.x, p.position.y, p.position.z);
+      strip.material.emissive = new THREE.Color(0x3b82f6); strip.material.emissiveIntensity = 0.3;
+    });
+
+    // ── LOUNGE (south-east corner) ─────────────────────────────────────────
+    // Sofa base
+    const sofaBase = addBox(2.3, 0.28, 1.05, 0xdde3ec, 3.5, 0.14, 3.5);
+    sofaBase.material.roughness = 0.85;
+    // Back
+    addBox(2.3, 0.6, 0.22, 0xcdd4e0, 3.5, 0.44, 3.04);
+    // Armrests
+    addBox(0.18, 0.42, 1.0, 0xcdd4e0, 2.47, 0.21, 3.5);
+    addBox(0.18, 0.42, 1.0, 0xcdd4e0, 4.53, 0.21, 3.5);
+    // Cushions (slightly raised)
+    [-0.55, 0.55].forEach(ox => addBox(0.9, 0.1, 0.88, 0xe8ecf4, 3.5 + ox, 0.33, 3.55));
+    // Coffee table
+    addBox(0.92, 0.06, 0.58, 0xe8ecf2, 3.5, 0.35, 2.5);
+    [[3.2,2.3],[3.8,2.3],[3.2,2.7],[3.8,2.7]].forEach(([tx,tz]) =>
+      addBox(0.05, 0.35, 0.05, 0xd4d9e2, tx, 0.175, tz)
+    );
+
+    // Station label elements (created after scene is available)
+    buildStationLabels();
+  }
+
+  const stationLabelEls = [];
+  function buildStationLabels() {
+    const container = document.getElementById('agent-labels');
+    STATION_LABELS.forEach(sl => {
+      const el = document.createElement('div');
+      el.className = 'station-pill';
+      el.textContent = sl.text;
+      container.appendChild(el);
+      stationLabelEls.push({ el, pos: sl.pos });
+    });
   }
 
   function addBox(w, h, d, color, x, y, z) {
@@ -597,56 +770,103 @@
   }
 
   function buildAgents() {
-    Object.entries(BOT_POSITIONS).forEach(([id, [x, y, z]]) => {
+    Object.keys(BOT_COLORS).forEach(id => {
       const col = parseInt(BOT_COLORS[id].replace('#', ''), 16);
+      const ctrl = new AgentController(id);
+      const home = NAV_NODES['desk_' + id];
 
-      // Desk
-      const desk = addBox(1.4, 0.08, 0.9, 0xe2e5ea, x, 0.55, z + 0.2);
-      const leg  = addBox(0.06, 0.55, 0.06, 0xd1d5db, x, 0.27, z + 0.6);
-
-      // Screen on desk
-      const screen = addBox(0.7, 0.45, 0.04, col, x, 0.87, z - 0.1);
+      // Desk + monitor
+      addBox(1.42, 0.07, 0.88, 0xe2e5ea, home[0], 0.54, home[2] + 0.1);
+      addBox(0.06, 0.54, 0.06, 0xd1d5db, home[0], 0.27, home[2] + 0.52);
+      const screen = addBox(0.7, 0.44, 0.04, col, home[0], 0.84, home[2] - 0.16);
       screen.material.emissive = new THREE.Color(col);
-      screen.material.emissiveIntensity = 0.12;
+      screen.material.emissiveIntensity = 0.15;
 
-      // Capsule body
-      const capGeo = new THREE.CapsuleGeometry(0.22, 0.38, 6, 12);
-      const capMat = new THREE.MeshStandardMaterial({
-        color: col, roughness: 0.25, metalness: 0.15,
-        emissive: col, emissiveIntensity: 0.05
-      });
-      const capsule = new THREE.Mesh(capGeo, capMat);
-      capsule.position.set(x, 1.02, z + 0.75);
-      capsule.castShadow = true;
-      capsule.userData.botId = id;
-      scene.add(capsule);
+      // ── Robot group ───────────────────────────────────────────────────
+      const group = new THREE.Group();
+      group.position.set(home[0], 0, home[2] + 0.72);
+      scene.add(group);
 
-      // Head sphere
-      const headGeo = new THREE.SphereGeometry(0.16, 12, 8);
-      const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.1 });
-      const head = new THREE.Mesh(headGeo, headMat);
-      head.position.set(x, 1.6, z + 0.75);
+      // Body — wider/shorter egg shape
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.25, 0.20, 10, 18),
+        new THREE.MeshStandardMaterial({
+          color: col, roughness: 0.22, metalness: 0.18,
+          emissive: col, emissiveIntensity: 0.06
+        })
+      );
+      body.position.y = 0.50;
+      body.castShadow = true;
+      body.userData.botId = id;
+      group.add(body);
+
+      // White head sphere (larger → rounder, egg-like)
+      const headBaseY = 1.04;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 18, 14),
+        new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.26, metalness: 0.12 })
+      );
+      head.position.set(0, headBaseY, 0);
       head.castShadow = true;
-      scene.add(head);
+      head.userData.botId = id;
+      group.add(head);
 
-      // Visor
-      const visorGeo = new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.5);
-      const visorMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.1, metalness: 0.5, emissive: col, emissiveIntensity: 0.2 });
-      const visor = new THREE.Mesh(visorGeo, visorMat);
-      visor.position.set(x, 1.58, z + 0.73);
-      visor.rotation.x = 0.2;
-      scene.add(visor);
+      // Face plate (white circle on front of head)
+      const face = new THREE.Mesh(
+        new THREE.CircleGeometry(0.16, 20),
+        new THREE.MeshStandardMaterial({ color: 0xf0f2f5, roughness: 0.2 })
+      );
+      face.position.set(0, headBaseY, 0.23);
+      face.userData.botId = id;
+      group.add(face);
+
+      // Eyes — two small dark spheres
+      [-0.068, 0.068].forEach(ex => {
+        const eye = new THREE.Mesh(
+          new THREE.SphereGeometry(0.038, 8, 6),
+          new THREE.MeshStandardMaterial({ color: 0x1a1d23, roughness: 0.1, metalness: 0.3 })
+        );
+        eye.position.set(ex, headBaseY + 0.042, 0.22);
+        eye.userData.botId = id;
+        group.add(eye);
+      });
+
+      // Antenna stem
+      const ant = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.013, 0.013, 0.15, 8),
+        new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.4, metalness: 0.3 })
+      );
+      ant.position.set(0, headBaseY + 0.31, 0);
+      ant.userData.botId = id;
+      group.add(ant);
+
+      // Antenna tip (colored, glows)
+      const tip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.034, 10, 8),
+        new THREE.MeshStandardMaterial({
+          color: col, emissive: col, emissiveIntensity: 0.65,
+          roughness: 0.1, metalness: 0.2
+        })
+      );
+      tip.position.set(0, headBaseY + 0.39, 0);
+      tip.userData.botId = id;
+      group.add(tip);
 
       // Status ring above head
-      const ringGeo = new THREE.TorusGeometry(0.12, 0.016, 8, 24);
-      const ringMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, emissive: 0x9ca3af, emissiveIntensity: 0.2 });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.position.set(x, 1.96, z + 0.75);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.135, 0.014, 8, 28),
+        new THREE.MeshStandardMaterial({
+          color: 0x9ca3af, emissive: 0x9ca3af, emissiveIntensity: 0.2,
+          roughness: 0.3, metalness: 0.1
+        })
+      );
+      ring.position.set(0, headBaseY + 0.56, 0);
       ring.rotation.x = Math.PI / 2;
-      scene.add(ring);
+      ring.userData.botId = id;
+      group.add(ring);
 
-      agentMeshes[id] = { capsule, head, desk, ring, visor,
-        baseY: capsule.position.y, baseRingY: ring.position.y };
+      ctrl.meshes = { group, body, head, ring, tip, headBaseY };
+      agentControllers[id] = ctrl;
     });
   }
 
@@ -658,40 +878,8 @@
     clock3.t += dt;
     const t = clock3.t;
 
-    Object.entries(agentMeshes).forEach(([id, m]) => {
-      const st = (statusData[id] || {}).status || 'idle';
-      const phase = Object.keys(BOT_POSITIONS).indexOf(id) * 0.7;
-      let bobAmp = 0, bobSpeed = 2.5, emInt = 0.05;
-
-      if (st === 'running') { bobAmp = 0.04; bobSpeed = 5; emInt = 0.25; }
-      else if (st === 'done') { bobAmp = 0.08; bobSpeed = 2.5; emInt = 0.18; }
-      else if (st === 'idle') { bobAmp = 0.015; bobSpeed = 2; }
-      else if (st === 'error') { emInt = 0.0; }
-
-      const bob = Math.sin(t * bobSpeed + phase) * bobAmp;
-      m.capsule.position.y = m.baseY + bob;
-      m.head.position.y    = m.baseY + 0.58 + bob;
-      m.visor.position.y   = m.baseY + 0.56 + bob;
-      m.ring.position.y    = m.baseRingY + bob * 0.5;
-
-      m.capsule.material.emissiveIntensity = emInt + Math.sin(t * 3 + phase) * 0.02;
-
-      // Ring color by status
-      const ringCol = { idle:'#9ca3af', running:'#3b82f6', done:'#22c55e', error:'#ef4444' }[st] || '#9ca3af';
-      const rc = parseInt(ringCol.replace('#',''), 16);
-      m.ring.material.color.setHex(rc);
-      m.ring.material.emissive.setHex(rc);
-      m.ring.material.emissiveIntensity = st === 'idle' ? 0.2 : 0.6 + Math.sin(t * 4) * 0.15;
-
-      // Selected: subtle scale pulse
-      if (selectedBot === id) {
-        const sc = 1 + 0.02 * Math.sin(t * 3);
-        m.capsule.scale.setScalar(sc);
-        m.head.scale.setScalar(sc);
-      } else {
-        m.capsule.scale.setScalar(1);
-        m.head.scale.setScalar(1);
-      }
+    Object.values(agentControllers).forEach(ctrl => {
+      ctrl.update(dt, t, (statusData[ctrl.id] || {}).status || 'idle');
     });
 
     renderer.render(scene, camera);
@@ -709,44 +897,53 @@
     camera.updateProjectionMatrix();
   }
 
-  // ─── AGENT LABELS (CSS overlay projected from 3D) ──────────────────────────
+  // ─── AGENT LABELS + STATION PILLS (CSS overlay projected from 3D) ──────────
   const labelEls = {};
   function ensureLabels() {
     const container = document.getElementById('agent-labels');
-    Object.entries(agentMeshes).forEach(([id, m]) => {
-      if (!labelEls[id]) {
+    Object.values(agentControllers).forEach(ctrl => {
+      if (!labelEls[ctrl.id]) {
         const el = document.createElement('div');
         el.className = 'agent-label';
-        el.dataset.id = id;
-        el.onclick = () => selectBot(id);
+        el.dataset.id = ctrl.id;
+        el.onclick = () => selectBot(ctrl.id);
         el.style.pointerEvents = 'auto';
         el.style.cursor = 'pointer';
         container.appendChild(el);
-        labelEls[id] = el;
+        labelEls[ctrl.id] = el;
       }
     });
+    // Station pills created by buildStationLabels() inside buildRoom()
   }
 
   function updateLabels() {
     const wrap = document.getElementById('scene-wrap');
     const W = wrap.clientWidth, H = wrap.clientHeight;
-    Object.entries(agentMeshes).forEach(([id, m]) => {
-      const el = labelEls[id];
-      if (!el) return;
-      const pos = m.head.position.clone();
-      pos.y += 0.35;
-      pos.project(camera);
-      const sx = (pos.x  * 0.5 + 0.5) * W;
-      const sy = (-pos.y * 0.5 + 0.5) * H;
-      el.style.left = sx + 'px';
-      el.style.top  = sy + 'px';
-      const st = (statusData[id] || {}).status || 'idle';
-      const col = BOT_COLORS[id];
-      const botDef = botsData[id] || {};
+    const _v3 = new THREE.Vector3();
+
+    // Agent name labels
+    Object.values(agentControllers).forEach(ctrl => {
+      const el = labelEls[ctrl.id];
+      if (!el || !ctrl.meshes) return;
+      ctrl.meshes.group.getWorldPosition(_v3);
+      _v3.y += ctrl.meshes.headBaseY + 0.68;
+      _v3.project(camera);
+      el.style.left = ((_v3.x * 0.5 + 0.5) * W) + 'px';
+      el.style.top  = ((-_v3.y * 0.5 + 0.5) * H) + 'px';
+      const st = (statusData[ctrl.id] || {}).status || 'idle';
+      const col = BOT_COLORS[ctrl.id];
+      const botDef = botsData[ctrl.id] || {};
       const statusColors = { idle:'#9ca3af', running:'#3b82f6', done:'#22c55e', error:'#ef4444' };
-      el.innerHTML = `<span class="al-status" style="background:${statusColors[st]||'#9ca3af'}"></span>${botDef.name||id}`;
-      el.style.borderColor = selectedBot === id ? col : '';
-      el.style.boxShadow = selectedBot === id ? `0 0 0 1.5px ${col}` : '';
+      el.innerHTML = `<span class="al-status" style="background:${statusColors[st]||'#9ca3af'}"></span>${botDef.name||ctrl.id}`;
+      el.style.borderColor = selectedBot === ctrl.id ? col : '';
+      el.style.boxShadow = selectedBot === ctrl.id ? `0 0 0 1.5px ${col}` : '';
+    });
+
+    // Station pills
+    stationLabelEls.forEach(({ el, pos }) => {
+      const p = pos.clone().project(camera);
+      el.style.left = ((p.x * 0.5 + 0.5) * W) + 'px';
+      el.style.top  = ((-p.y * 0.5 + 0.5) * H) + 'px';
     });
   }
 
@@ -757,32 +954,35 @@
     const W = cv.width, H = cv.height;
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#f9fafb'; ctx.fillRect(0, 0, W, H);
-
-    // Room outline
     ctx.strokeStyle = '#e2e5ea'; ctx.lineWidth = 1;
     ctx.strokeRect(10, 8, W - 20, H - 16);
-
-    // Convert grid coords [-5,5] to minimap coords
     const toMM = (gx, gz) => ({
       x: 10 + (gx + 5) / 10 * (W - 20),
       y: 8  + (gz + 5) / 10 * (H - 16)
     });
 
-    // Agent dots
+    // Station dots (grey)
+    [NAV_NODES.vault, NAV_NODES.whiteboard, NAV_NODES.kanban].forEach(n => {
+      const p = toMM(n[0], n[2]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#d1d5db'; ctx.globalAlpha = 0.6; ctx.fill(); ctx.globalAlpha = 1;
+    });
+
+    // Agent dots using live position
     let activeCount = 0;
-    Object.entries(BOT_POSITIONS).forEach(([id, [gx, , gz]]) => {
-      const p = toMM(gx, gz);
-      const col = BOT_COLORS[id];
-      const st = (statusData[id] || {}).status || 'idle';
+    Object.values(agentControllers).forEach(ctrl => {
+      const p = toMM(ctrl.pos.x, ctrl.pos.z);
+      const col = BOT_COLORS[ctrl.id];
+      const st = (statusData[ctrl.id] || {}).status || 'idle';
       if (st !== 'idle') activeCount++;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, selectedBot === id ? 5 : 4, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, selectedBot === ctrl.id ? 5.5 : 4, 0, Math.PI * 2);
       ctx.fillStyle = col;
       ctx.globalAlpha = st === 'idle' ? 0.45 : 1;
       ctx.fill();
       ctx.globalAlpha = 1;
     });
-    document.getElementById('mm-count').textContent = `${activeCount || Object.keys(BOT_POSITIONS).length} Active`;
+    document.getElementById('mm-count').textContent = `${activeCount || Object.keys(BOT_COLORS).length} Active`;
   }
 
   // ─── SIDEBAR TREE ──────────────────────────────────────────────────────────
