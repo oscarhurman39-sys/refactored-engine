@@ -13,8 +13,8 @@
     }
     canvas#c {
       position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-      z-index: -1; pointer-events: none;
-      touch-action: manipulation; /* prevents double-tap zoom */
+      z-index: 0;
+      touch-action: manipulation;
     }
     #topbar {
       position: fixed; top:0; left:0; right:0; height: 48px;
@@ -62,7 +62,9 @@
       position: absolute; top:48px; left:0; right:0; bottom:0;
       display: flex; flex-direction: column; overflow: hidden;
       padding: 16px; transition: margin-left 0.25s ease;
+      z-index: 5; pointer-events: none;
     }
+    #main .panel { pointer-events: auto; }
     .sidebar-open #main { margin-left: 260px; }
     .panel {
       background: rgba(18,25,40,0.85); backdrop-filter: blur(12px);
@@ -342,18 +344,19 @@
 
     // ---------- Global state ----------
     const BOTS = [
-      { id: 'bot1', name: 'Bot 1', cssColor: '#4ade80', source: 'yahoo' },
-      { id: 'bot2', name: 'Bot 2', cssColor: '#f97316', source: 'alpha' },
-      { id: 'bot3', name: 'Bot 3', cssColor: '#a78bfa', source: 'eodhd' },
-      { id: 'bot4', name: 'Bot 4', cssColor: '#facc15', source: 'yahoo' },
-      { id: 'bot5', name: 'Bot 5', cssColor: '#38bdf8', source: 'alpha' },
-      { id: 'bot6', name: 'Bot 6', cssColor: '#fb7185', source: 'eodhd' }
+      { id: 'bot1', name: 'SMA Trend',  full: 'SMA Crossover 50/200',           cssColor: '#4ade80', source: 'gld_live' },
+      { id: 'bot2', name: 'RSI Rev',    full: 'RSI Mean Reversion 14/30/50',    cssColor: '#f97316', source: 'gld_live' },
+      { id: 'bot3', name: 'Breakout',   full: 'Donchian Breakout 20d+ATR Stop', cssColor: '#a78bfa', source: 'gld_live' },
+      { id: 'bot4', name: 'PEAD',       full: 'Post-Earnings Drift 5d/5%',      cssColor: '#facc15', source: 'garch'    },
+      { id: 'bot5', name: 'VolTarget',  full: 'Volatility Targeting 10%/20d',   cssColor: '#38bdf8', source: 'gld_live' },
+      { id: 'bot6', name: 'Stat Arb',   full: 'Statistical Arbitrage (Pairs)',  cssColor: '#fb7185', source: 'synthetic'}
     ];
     const SCOUT_BOT = { id: 'scout', name: 'SCOUT', cssColor: '#ffcc00' };
     const ST = { balance: 10000, trades: [], selectedBot: null };
     const STATUS = Object.fromEntries(BOTS.map(b=>[b.id,'idle']));
     STATUS.scout = 'idle';
-    const SOURCES = ['yahoo', 'alpha', 'eodhd'];
+    const SOURCES = ['gld_live', 'garch', 'synthetic', 'gld'];
+    const botMetrics = {}; // latest full status data per bot
     const store = { marketData: {}, research: {}, getBot(id) { return this[id] || {}; } };
     const BOT_POS = {
       bot1:{rx:0.26,ry:0.63}, bot2:{rx:0.50,ry:0.63}, bot3:{rx:0.74,ry:0.63},
@@ -366,13 +369,15 @@
     function updateBotFromStatus(id, statusObj) {
       const ch = chars[id] || (id === 'scout' ? scoutChar : null);
       if (!ch) return;
+      botMetrics[id] = statusObj; // cache full data for detail modal
       if (statusObj.equity?.values?.length) {
         const v = statusObj.equity.values;
         const step = Math.max(1, Math.floor(v.length / 20));
         ch.equityValues = v.filter((_, i) => i % step === 0);
       }
-      if (statusObj.status === 'done' && statusObj.metrics?.pnl_pct != null) {
-        ch.cagrText = (statusObj.metrics.pnl_pct >= 0 ? '+' : '') + (statusObj.metrics.pnl_pct * 100).toFixed(1) + '%';
+      const cagr = statusObj.metrics?.cagr;
+      if (statusObj.status === 'done' && cagr != null) {
+        ch.cagrText = (cagr >= 0 ? '+' : '') + (cagr * 100).toFixed(1) + '%';
       } else if (statusObj.status === 'idle') {
         ch.cagrText = '';
       } else if (statusObj.status === 'error') {
@@ -382,6 +387,7 @@
         ch.statusState = statusObj.status;
         STATUS[id] = statusObj.status;
       }
+      updateSidebar();
     }
 
     // ---------- Connection status helper ----------
@@ -431,32 +437,80 @@
       }
     }
     async function fetchMarket() {
-      return { spy: 450.25, qqq: 380.10, change: '+1.2%' };
+      const r = await fetch('/api/quotes');
+      if (!r.ok) throw new Error('Quotes unavailable');
+      return r.json();
+    }
+    function _fmtChg(pct) {
+      const sign = pct >= 0 ? '+' : '';
+      const cls  = pct >= 0 ? 'color:#4ade80' : 'color:#f87171';
+      return `<span style="${cls}">${sign}${pct.toFixed(2)}%</span>`;
     }
     function renderMarket(data) {
-      document.getElementById('marketContent').innerHTML = `
-        <div>SPY: $${data.spy} (${data.change})</div>
-        <div>QQQ: $${data.qqq}</div>
-      `;
+      if (!data || !Object.keys(data).length) {
+        document.getElementById('marketContent').textContent = 'Market data unavailable.';
+        return;
+      }
+      const LABELS = {'GLD':'Gold ETF','SPY':'S&P 500','BTC-USD':'Bitcoin','XRP-USD':'XRP','^VIX':'VIX Fear'};
+      const rows = Object.entries(data).map(([sym, q]) => {
+        if (!q || q.price == null) return '';
+        const label = LABELS[sym] || sym;
+        const price = q.price < 10 ? q.price.toFixed(4) : q.price.toFixed(2);
+        return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
+          <span style="color:#94a3b8">${label}</span>
+          <span>$${price} ${_fmtChg(q.change_pct)}</span>
+        </div>`;
+      }).join('');
+      document.getElementById('marketContent').innerHTML = rows || 'No data.';
     }
-    async function fetchResearch(source) {
-      return { source, sentiment: 'bullish', confidence: 0.78 };
+    async function fetchResearch() {
+      const r = await fetch('/api/research');
+      if (!r.ok) throw new Error('Research unavailable');
+      return r.json();
     }
     function renderResearch(data) {
+      if (!data || !data.label) {
+        document.getElementById('researchContent').textContent = 'Research unavailable.';
+        return;
+      }
+      const bias = data.bias || 0;
+      const barW = Math.min(100, Math.abs(bias));
+      const barColor = bias >= 0 ? '#4ade80' : '#f87171';
       document.getElementById('researchContent').innerHTML = `
-        <div>Source: ${data.source}</div>
-        <div>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</div>
+        <div style="font-size:13px;margin-bottom:6px;color:#94a3b8">Gold Sentiment [Inference]</div>
+        <div style="font-size:20px;font-weight:700;margin-bottom:8px">${escapeHtml(data.label)}</div>
+        <div style="background:rgba(255,255,255,0.07);border-radius:4px;height:6px;margin-bottom:8px">
+          <div style="width:${barW}%;height:100%;background:${barColor};border-radius:4px;margin-left:${bias<0?100-barW:0}%"></div>
+        </div>
+        <div style="font-size:12px;color:#64748b">${data.headline_count} headlines · ${data.bullish_count} bull / ${data.bearish_count} bear</div>
+        <div style="font-size:11px;color:#475569;margin-top:4px">${escapeHtml(data.disclaimer||'')}</div>
       `;
     }
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
     }
-    function openResearch(source) {
+    function openResearch() {
       document.getElementById('researchDrawer').classList.add('open');
       const content = document.getElementById('drawerContent');
-      content.innerHTML = `<h2>${escapeHtml(source)} Research</h2><p>Loading...</p>`;
-      fetchResearch(source).then(data => {
-        content.innerHTML = `<h2>${escapeHtml(source)}</h2><p>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</p>`;
+      content.innerHTML = '<h2>Scout Research</h2><p style="color:#64748b">Loading headlines...</p>';
+      fetchResearch().then(data => {
+        const top = (data.headlines || []).slice(0, 12);
+        const items = top.map(h => {
+          const cls = h.score > 0 ? '#4ade80' : h.score < 0 ? '#f87171' : '#94a3b8';
+          return `<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
+            <div style="font-size:13px;line-height:1.4">${escapeHtml(h.title)}</div>
+            <div style="font-size:11px;color:${cls};margin-top:2px">${escapeHtml(h.source)} · ${h.cat}</div>
+          </div>`;
+        }).join('');
+        content.innerHTML = `
+          <h2 style="margin-bottom:12px">Scout Research</h2>
+          <div style="font-size:22px;font-weight:700;margin-bottom:4px">${escapeHtml(data.label||'?')}</div>
+          <div style="font-size:13px;color:#64748b;margin-bottom:12px">${data.headline_count} headlines scanned · bias score ${data.bias}</div>
+          ${items || '<p style="color:#64748b">No headlines available.</p>'}
+          <p style="font-size:11px;color:#475569;margin-top:12px">${escapeHtml(data.disclaimer||'')} [Inference]</p>
+        `;
+      }).catch(() => {
+        content.innerHTML = '<h2>Scout Research</h2><p style="color:#f87171">News feeds unavailable.</p>';
       });
     }
     function closeResearch() {
@@ -539,12 +593,33 @@
     function closeDetail() {
       document.getElementById('detailModal').style.display = 'none';
     }
+    function _gateIcon(pass) { return pass ? '<span style="color:#4ade80">&#x2714;</span>' : '<span style="color:#f87171">&#x2718;</span>'; }
     function refreshDetail(botId) {
       const bot = BOTS.find(b => b.id === botId);
+      const m = botMetrics[botId];
+      const status = STATUS[botId] || 'idle';
+      const metrics = m?.metrics;
+      const verdictColor = {promising:'#4ade80','cost-fragile':'#facc15',noise:'#f97316','insufficient-sample':'#f87171'}[m?.verdict] || '#94a3b8';
+      const metricsHtml = metrics ? `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;font-size:14px">
+          <div><span style="color:#64748b">CAGR </span><b>${((metrics.cagr||0)*100).toFixed(1)}%</b></div>
+          <div><span style="color:#64748b">Sharpe </span><b>${(metrics.sharpe||0).toFixed(2)}</b></div>
+          <div><span style="color:#64748b">Max DD </span><b>${((metrics.max_drawdown||0)*100).toFixed(1)}%</b></div>
+          <div><span style="color:#64748b">Win Rate </span><b>${((metrics.win_rate||0)*100).toFixed(0)}%</b></div>
+          <div><span style="color:#64748b">Trades </span><b>${metrics.num_trades||0}</b></div>
+          <div><span style="color:#64748b">Source </span><b>${escapeHtml(m.source||'')}</b></div>
+        </div>
+        ${m.verdict ? `<div style="margin-bottom:8px">Verdict: <b style="color:${verdictColor}">${escapeHtml(m.verdict)}</b></div>` : ''}
+        ${m.gates ? `<div style="font-size:12px;color:#64748b">Gates: G1${_gateIcon(m.gates.g1)} G2${_gateIcon(m.gates.g2)} G3${_gateIcon(m.gates.g3)} G4${_gateIcon(m.gates.g4)}</div>` : ''}
+      ` : `<p style="color:#64748b;margin:12px 0">Run backtest to see metrics.</p>`;
       document.getElementById('detailContent').innerHTML = `
-        <h2>${bot.name} Detail</h2>
-        <p>Status: ${STATUS[botId]}</p>
-        <p>Source: ${bot.source}</p>
+        <h2 style="margin-bottom:4px">${escapeHtml(bot.full||bot.name)}</h2>
+        <div style="font-size:13px;color:#64748b;margin-bottom:4px">${escapeHtml(bot.name)}</div>
+        <div style="font-size:13px;margin-bottom:8px">Status: <b style="color:${status==='done'?'#4ade80':status==='running'?'#38bdf8':status==='error'?'#f87171':'#94a3b8'}">${status.toUpperCase()}</b></div>
+        ${metricsHtml}
+        <button onclick="runBot('${escapeHtml(botId)}')" style="margin-top:12px;padding:8px 20px;background:#1d4ed8;border:none;border-radius:8px;color:#fff;cursor:pointer;font-size:14px">
+          &#x25B6; Run Backtest (${escapeHtml(bot.source)})
+        </button>
       `;
       drawChart(botId);
     }
@@ -552,36 +627,81 @@
       const canvasEl = document.getElementById('eqChart');
       if (!canvasEl) return;
       const ctx = canvasEl.getContext('2d');
-      ctx.clearRect(0,0,canvasEl.width,canvasEl.height);
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(0,0,canvasEl.width,canvasEl.height);
-      ctx.strokeStyle = '#4ade80';
-      ctx.beginPath();
-      ctx.moveTo(20,150);
-      ctx.lineTo(100,80);
-      ctx.lineTo(200,120);
-      ctx.lineTo(300,60);
-      ctx.lineTo(380,100);
-      ctx.stroke();
-    }
-    function runBot(id) {
-      if (!STATUS[id] || STATUS[id] !== 'idle') return;
-      updateBadge(id, 'running');
-      setLog(`Bot ${id} started`);
-      const char = chars[id];
-      if (char) {
-        char.rx = Math.min(0.85, Math.max(0.1, char.rx + (Math.random()-0.5)*0.12));
-        char.ry = Math.min(0.8, Math.max(0.2, char.ry + (Math.random()-0.5)*0.1));
+      const W = canvasEl.width, H = canvasEl.height;
+      ctx.clearRect(0,0,W,H);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0,0,W,H);
+      const bot = BOTS.find(b => b.id === botId);
+      const vals = chars[botId]?.equityValues || [];
+      if (vals.length < 2) {
+        ctx.fillStyle = '#475569';
+        ctx.font = '14px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('Run backtest to see equity curve', W/2, H/2);
+        return;
       }
-      setTimeout(() => {
-        updateBadge(id, 'idle');
-        setLog(`Bot ${id} finished`);
+      const PAD = 20;
+      const mn = Math.min(...vals), mx = Math.max(...vals), rng = mx - mn || 1;
+      const px = (i) => PAD + (i / (vals.length-1)) * (W - PAD*2);
+      const py = (v)  => PAD + (1 - (v - mn) / rng) * (H - PAD*2);
+      const color = bot?.cssColor || '#4ade80';
+      // Area fill
+      ctx.beginPath();
+      vals.forEach((v,i) => i ? ctx.lineTo(px(i),py(v)) : ctx.moveTo(px(i),py(v)));
+      ctx.lineTo(px(vals.length-1), H-PAD);
+      ctx.lineTo(PAD, H-PAD);
+      ctx.closePath();
+      ctx.fillStyle = color + '20';
+      ctx.fill();
+      // Line
+      ctx.beginPath();
+      vals.forEach((v,i) => i ? ctx.lineTo(px(i),py(v)) : ctx.moveTo(px(i),py(v)));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Start/end labels
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(vals[0].toLocaleString(undefined,{maximumFractionDigits:0}), PAD, H-4);
+      ctx.textAlign = 'right';
+      ctx.fillText(vals[vals.length-1].toLocaleString(undefined,{maximumFractionDigits:0}), W-PAD, H-4);
+    }
+    async function runBot(id) {
+      if (STATUS[id] === 'running') return;
+      const bot = BOTS.find(b => b.id === id);
+      if (!bot) return;
+      updateBadge(id, 'running');
+      setLog(`${bot.name} — running backtest...`);
+      try {
+        const r = await fetch(`/api/run/${id}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: bot.source })
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Run failed');
+        // Merge run response into updateBotFromStatus format
+        updateBotFromStatus(id, {
+          status: 'done',
+          equity: data.equity,
+          metrics: data.metrics,
+          verdict: data.verdict,
+          gates: data.gates,
+          source: data.source
+        });
         moneyRain();
-        if (char) char.flashA = 1.0;
-      }, 4000);
+        if (chars[id]) chars[id].flashA = 1.0;
+        const cagr = data.metrics?.cagr ?? 0;
+        setLog(`${bot.name} done — CAGR ${(cagr*100).toFixed(1)}% · verdict: ${data.verdict}`);
+        if (ST.selectedBot === id) refreshDetail(id);
+      } catch (err) {
+        updateBadge(id, 'error');
+        setLog(`${bot.name} error: ${err.message}`);
+      }
     }
     function runAll() {
-      BOTS.forEach(bot => runBot(bot.id));
+      BOTS.filter(b => STATUS[b.id] !== 'running').forEach(bot => runBot(bot.id));
     }
     function resetData() {
       ST.balance = 10000;
@@ -670,11 +790,11 @@
         d.setAttribute('aria-label', bot.name + ' status indicator');
         badgesEl.appendChild(d);
       });
-      fetchMarket().then(renderMarket);
-      fetchResearch('yahoo').then(renderResearch);
+      fetchMarket().then(renderMarket).catch(() => renderMarket({}));
+      fetchResearch().then(renderResearch).catch(() => renderResearch(null));
       pollStatus();
-      setInterval(fetchMarket, 5*60*1000);
-      setInterval(fetchResearch, 60*60*1000);
+      setInterval(() => fetchMarket().then(renderMarket).catch(()=>{}), 5*60*1000);
+      setInterval(() => fetchResearch().then(renderResearch).catch(()=>{}), 60*60*1000);
       setInterval(pollStatus, 3000);
       requestAnimationFrame(animate);
     }
