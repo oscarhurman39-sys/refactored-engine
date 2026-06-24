@@ -195,40 +195,113 @@
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // ---------- Helper Drawing Functions (updated) ----------
-    function _rrect(ctx, x, y, w, h, r) {
+    // ---------- Helper Drawing Functions ----------
+    function _rrect(ctx,x,y,w,h,r) {
       ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + w - r, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-      ctx.lineTo(x + w, y + h - r);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      ctx.lineTo(x + r, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.moveTo(x+r,y);
+      ctx.lineTo(x+w-r,y);
+      ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+      ctx.lineTo(x+w,y+h-r);
+      ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+      ctx.lineTo(x+r,y+h);
+      ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+      ctx.lineTo(x,y+r);
+      ctx.quadraticCurveTo(x,y,x+r,y);
       ctx.closePath();
     }
-
-    function _sparkline(ctx, vals, x, y, w, h, color) {
-      if (vals.length < 2) return;
-      const mn = Math.min(...vals), mx = Math.max(...vals), rng = mx - mn || 1;
+    function _sparkline(ctx,vals,x,y,w,h,color) {
+      if(vals.length<2)return;
+      const mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;
       ctx.save();
       ctx.beginPath();
-      vals.forEach((v, i) => {
-        const px = x + (i / (vals.length - 1)) * w;
-        const py = y + h - ((v - mn) / rng) * h;
-        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      vals.forEach((v,i)=>{
+        const px=x+(i/(vals.length-1))*w,py=y+h-((v-mn)/rng)*h;
+        i?ctx.lineTo(px,py):ctx.moveTo(px,py);
       });
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
+      ctx.strokeStyle=color;
+      ctx.lineWidth=1;
       ctx.stroke();
-      ctx.lineTo(x + w, y + h);
-      ctx.lineTo(x, y + h);
+      ctx.lineTo(x+w,y+h);
+      ctx.lineTo(x,y+h);
       ctx.closePath();
-      ctx.fillStyle = color + '20';
+      ctx.fillStyle=color+'20';
       ctx.fill();
       ctx.restore();
+    }
+
+    // ---------- New detailed kitchen drawing function ----------
+    function drawKitchen(W, H, t) {
+      const AH=H-82, Y0=50;
+      // wall gradient
+      const wg=ctx2d.createLinearGradient(0,Y0,0,Y0+AH*0.62);
+      wg.addColorStop(0,'#ede5d8'); wg.addColorStop(1,'#f5edd8');
+      ctx2d.fillStyle=wg; ctx2d.fillRect(0,Y0,W,AH*0.62);
+      // floor gradient
+      const fg=ctx2d.createLinearGradient(0,Y0+AH*0.58,0,H-32);
+      fg.addColorStop(0,'#2a2d31'); fg.addColorStop(1,'#22252a');
+      ctx2d.fillStyle=fg; ctx2d.fillRect(0,Y0+AH*0.58,W,AH*0.42+32);
+      // floor tiles
+      ctx2d.strokeStyle='rgba(0,0,0,0.25)'; ctx2d.lineWidth=1;
+      const tw=Math.max(40,W/20), th=tw*0.6;
+      for(let x=0;x<W;x+=tw){ctx2d.beginPath();ctx2d.moveTo(x,Y0+AH*0.58);ctx2d.lineTo(x,H-32);ctx2d.stroke();}
+      for(let y=Y0+AH*0.58;y<H-32;y+=th){ctx2d.beginPath();ctx2d.moveTo(0,y);ctx2d.lineTo(W,y);ctx2d.stroke();}
+      // back counter
+      const cY=Y0+AH*0.51;
+      ctx2d.fillStyle='#b07038'; ctx2d.fillRect(W*0.15,cY,W*0.83,AH*0.065);
+      ctx2d.fillStyle='rgba(0,0,0,0.15)'; ctx2d.fillRect(W*0.15,cY+AH*0.065,W*0.83,2);
+      // tile backsplash
+      ctx2d.fillStyle='#f5f3ee'; ctx2d.fillRect(W*0.16,cY-AH*0.11,W*0.81,AH*0.11);
+      ctx2d.strokeStyle='#ddd9d0'; ctx2d.lineWidth=0.8;
+      for(let r=0;r<4;r++){ctx2d.beginPath();ctx2d.moveTo(W*0.16,cY-AH*0.11+r*(AH*0.028));ctx2d.lineTo(W*0.97,cY-AH*0.11+r*(AH*0.028));ctx2d.stroke();}
+      // upper cabinets
+      ctx2d.fillStyle='#c8903a';
+      ctx2d.fillRect(W*0.16,Y0+AH*0.16,W*0.81,AH*0.24);
+      ctx2d.strokeStyle='rgba(0,0,0,0.12)'; ctx2d.lineWidth=1.5;
+      const cw=W*0.81/5;
+      for(let i=0;i<5;i++){ctx2d.beginPath();ctx2d.rect(W*0.16+i*cw+2,Y0+AH*0.17,cw-4,AH*0.22);ctx2d.stroke();}
+      // glass inserts
+      ctx2d.fillStyle='rgba(180,220,255,0.25)';
+      for(let i=0;i<5;i++){ctx2d.fillRect(W*0.16+i*cw+6,Y0+AH*0.19,cw-12,AH*0.18);}
+      // A-frame timber left side
+      const bm='#b07828';
+      const afw=W*0.17;
+      const afY2=Y0+AH*0.62;
+      ctx2d.fillStyle=bm;
+      ctx2d.fillRect(W*0.02,Y0,W*0.018,afY2-Y0);
+      ctx2d.fillRect(W*0.13,Y0,W*0.018,afY2-Y0);
+      [AH*0.18,AH*0.38,AH*0.55].forEach(dy=>{
+        ctx2d.fillRect(W*0.02,Y0+dy,afw,AH*0.018);
+      });
+      // X bracing
+      ctx2d.strokeStyle=bm; ctx2d.lineWidth=Math.max(4,W*0.01);
+      ctx2d.beginPath(); ctx2d.moveTo(W*0.02,Y0+AH*0.18); ctx2d.lineTo(W*0.148,Y0+AH*0.38); ctx2d.stroke();
+      ctx2d.beginPath(); ctx2d.moveTo(W*0.148,Y0+AH*0.18); ctx2d.lineTo(W*0.02,Y0+AH*0.38); ctx2d.stroke();
+      // pendant lights over island
+      [0.32,0.50,0.68].forEach(fx=>{
+        const lx=W*fx, ly=Y0+AH*0.54;
+        ctx2d.strokeStyle='#303030'; ctx2d.lineWidth=2;
+        ctx2d.beginPath(); ctx2d.moveTo(lx,Y0+AH*0.20); ctx2d.lineTo(lx,ly); ctx2d.stroke();
+        ctx2d.fillStyle='#c4a060';
+        ctx2d.beginPath();
+        ctx2d.moveTo(lx-W*0.025,ly); ctx2d.lineTo(lx+W*0.025,ly);
+        ctx2d.lineTo(lx+W*0.015,ly+AH*0.035); ctx2d.lineTo(lx-W*0.015,ly+AH*0.035);
+        ctx2d.closePath(); ctx2d.fill();
+        const gw=ctx2d.createRadialGradient(lx,ly,0,lx,ly,W*0.06);
+        gw.addColorStop(0,'rgba(255,220,100,0.18)'); gw.addColorStop(1,'rgba(255,220,100,0)');
+        ctx2d.fillStyle=gw; ctx2d.beginPath(); ctx2d.arc(lx,ly,W*0.06,0,Math.PI*2); ctx2d.fill();
+      });
+      // kitchen island
+      const iY=Y0+AH*0.67;
+      ctx2d.fillStyle='#c8903a'; ctx2d.fillRect(W*0.22,iY,W*0.56,AH*0.065);
+      ctx2d.fillStyle='#b07038'; ctx2d.fillRect(W*0.215,iY-AH*0.01,W*0.57,AH*0.012);
+      ctx2d.strokeStyle='rgba(0,0,0,0.1)'; ctx2d.lineWidth=1;
+      const iw=W*0.56/3;
+      for(let i=1;i<3;i++){ctx2d.beginPath();ctx2d.moveTo(W*0.22+i*iw,iY);ctx2d.lineTo(W*0.22+i*iw,iY+AH*0.065);ctx2d.stroke();}
+      // island label
+      ctx2d.textAlign='center';
+      ctx2d.font=`${Math.max(8,W*0.009)}px "Courier New",monospace`;
+      ctx2d.fillStyle='rgba(190,155,100,0.7)';
+      ctx2d.fillText('KITCHEN ISLAND',W*0.50,iY+AH*0.048);
     }
 
     // ---------- BotCharacter Class ----------
@@ -434,7 +507,7 @@
       }
     }
 
-    // ---------- Kitchen props & bot characters ----------
+    // ---------- Kitchen bot positions ----------
     const kitchenWays = [
       { x: 0.15, y: 0.35 },
       { x: 0.35, y: 0.30 },
@@ -463,56 +536,26 @@
       document.getElementById('btn-back').style.display = 'none';
     }
 
-    // Drawing loop
+    // Animation loop
     let lastTime = performance.now();
-    function drawKitchen() {
+    function animateScene() {
       const now = performance.now();
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
-      ctx2d.clearRect(0, 0, canvas.width, canvas.height);
-      const w = canvas.width, h = canvas.height;
-
-      // Background floor
-      ctx2d.fillStyle = '#1e293b';
-      ctx2d.fillRect(0, 0, w, h);
-      ctx2d.strokeStyle = '#334155';
-      ctx2d.lineWidth = 1;
-      for (let i = 0; i < w; i += 80) {
-        for (let j = 0; j < h; j += 80) {
-          ctx2d.strokeRect(i, j, 80, 80);
-        }
-      }
-
-      // Kitchen props
-      const fridgeX = w * 0.12, fridgeY = h * 0.28;
-      ctx2d.fillStyle = '#475569';
-      ctx2d.fillRect(fridgeX, fridgeY, w * 0.1, h * 0.18);
-      ctx2d.fillStyle = '#94a3b8';
-      ctx2d.font = '12px sans-serif';
-      ctx2d.fillText('Fridge', fridgeX + 10, fridgeY + 60);
-
-      const counterX = w * 0.32, counterY = h * 0.26;
-      ctx2d.fillStyle = '#78350f';
-      ctx2d.fillRect(counterX, counterY, w * 0.12, h * 0.06);
-      ctx2d.fillStyle = '#fef3c7';
-      ctx2d.fillText('Counter', counterX + 8, counterY + 30);
-
-      const barX = w * 0.52, barY = h * 0.44;
-      ctx2d.fillStyle = '#92400e';
-      ctx2d.fillRect(barX, barY, w * 0.12, h * 0.06);
-      ctx2d.fillStyle = '#fef3c7';
-      ctx2d.fillText('Bar', barX + 8, barY + 28);
-
-      // Update and draw bots
+      const W = canvas.width, H = canvas.height;
+      // Clear
+      ctx2d.clearRect(0, 0, W, H);
+      // Draw detailed kitchen background
+      drawKitchen(W, H, now / 1000);
+      // Update and draw bots on top
       botsCharMap.forEach((char, id) => {
         char.statusState = STATUS[id] || 'idle';
-        char.update(dt, now / 1000, w, h);
-        char.draw(ctx2d, now / 1000, w, h);
+        char.update(dt, now / 1000, W, H);
+        char.draw(ctx2d, now / 1000, W, H);
       });
-
-      requestAnimationFrame(drawKitchen);
+      requestAnimationFrame(animateScene);
     }
-    drawKitchen();
+    animateScene();
 
     // ========== GLOBAL STATE ==========
     const BOTS = [
