@@ -609,5 +609,47 @@ def api_run(bot_id: str):
     })
 
 
+@app.route("/api/agent_cycle")
+def api_agent_cycle():
+    """Current observe→think→act cycle snapshot for all (or one) agent.
+
+    Returns the last completed cycle from each agent's in-memory state:
+      {bot_id: {observe: {...}, think: {...}, act: {...}, elapsed_ms, cycle}}
+
+    Polled by the dashboard every 10 s to populate the Decision Cycle panel.
+    Does NOT re-run cycles — reads cached state only.
+    PAPER-ONLY — act stage position is never sent to a broker.
+    """
+    try:
+        from agents.adapters import AGENT_REGISTRY
+        bot_id = request.args.get("bot_id")
+        if bot_id:
+            agent = AGENT_REGISTRY.get(bot_id)
+            if agent is None:
+                return jsonify({"error": f"Unknown bot '{bot_id}'"}), 404
+            return jsonify({bot_id: agent.last_cycle()})
+        return jsonify({bid: ag.last_cycle() for bid, ag in AGENT_REGISTRY.items()})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/risk")
+def api_risk():
+    """Circuit-breaker status for all bots.
+
+    Returns per-bot: {tripped, trip_reason, daily_loss_pct, trades_today, limits}.
+    PAPER-ONLY system — live_mode is always False.
+    """
+    try:
+        from risk.manager import risk_manager
+        return jsonify({
+            "live_mode": risk_manager.live_mode,
+            "paper_only": True,
+            "breakers": risk_manager.all_status(),
+        })
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
 if __name__ == "__main__":
     app.run(debug=False, host="0.0.0.0", port=5000)

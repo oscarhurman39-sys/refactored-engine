@@ -183,6 +183,23 @@
     .sig-long  { color: #16a34a; } .sig-flat { color: var(--dim); } .sig-model { color: var(--purple); }
     .dt-desc { font-size: 10px; color: var(--muted); line-height: 1.5; margin-bottom: 6px; }
     .dt-thesis { font-size: 9px; color: var(--dim); line-height: 1.5; font-style: italic; }
+
+    /* ── Decision Cycle ── */
+    .dt-cycle { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+    .cycle-step {
+      display: flex; align-items: flex-start; gap: 8px;
+      background: #f9fafb; border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px;
+    }
+    .cycle-step.active { border-color: var(--accent); background: #eff6ff; }
+    .cs-icon { font-size: 12px; flex-shrink: 0; margin-top: 1px; }
+    .cs-body { flex: 1; min-width: 0; }
+    .cs-lbl { font-size: 8px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 2px; }
+    .cs-val { font-size: 10px; color: var(--text); line-height: 1.4; display: block; word-break: break-word; }
+    .cs-tag { font-size: 8px; font-weight: 700; padding: 1px 5px; border-radius: 8px; margin-left: auto; flex-shrink: 0; }
+    .cs-tag.long  { background: #f0fdf4; color: #16a34a; border: 1px solid #86efac; }
+    .cs-tag.flat  { background: #f9fafb; color: var(--dim); border: 1px solid var(--border); }
+    .cs-tag.model { background: #faf5ff; color: var(--purple); border: 1px solid #c4b5fd; }
+
     .dt-footer { padding: 10px 14px; border-top: 1px solid var(--border); flex-shrink: 0; }
     #dt-run-btn {
       width: 100%; padding: 8px; border-radius: 6px; border: none; font-size: 12px;
@@ -346,7 +363,39 @@
           </div>
         </div>
         <div class="dt-body">
-          <div class="dt-section-lbl">Signal</div>
+          <div class="dt-section-lbl">Decision Cycle</div>
+          <div class="dt-cycle" id="dt-cycle">
+            <div class="cycle-step" id="cs-observe">
+              <span class="cs-icon">&#128064;</span>
+              <div class="cs-body">
+                <span class="cs-lbl">Observe</span>
+                <span class="cs-val" id="csv-observe">Waiting for cycle data...</span>
+              </div>
+            </div>
+            <div class="cycle-step" id="cs-think">
+              <span class="cs-icon">&#129504;</span>
+              <div class="cs-body">
+                <span class="cs-lbl">Think</span>
+                <span class="cs-val" id="csv-think">—</span>
+              </div>
+              <span class="cs-tag flat" id="cst-think">—</span>
+            </div>
+            <div class="cycle-step" id="cs-act">
+              <span class="cs-icon">&#9889;</span>
+              <div class="cs-body">
+                <span class="cs-lbl">Act</span>
+                <span class="cs-val" id="csv-act">—</span>
+              </div>
+            </div>
+            <div class="cycle-step" id="cs-learn">
+              <span class="cs-icon">&#128218;</span>
+              <div class="cs-body">
+                <span class="cs-lbl">Learn</span>
+                <span class="cs-val" id="csv-learn">—</span>
+              </div>
+            </div>
+          </div>
+          <div class="dt-section-lbl">Live Signal</div>
           <div class="dt-signal" id="dt-signal">
             <div class="dt-sig-label sig-flat" id="dt-sig-label">—</div>
             <div class="dt-sig-reason" id="dt-sig-reason">Loading live signal...</div>
@@ -837,6 +886,9 @@
     document.getElementById('dt-desc').textContent = def.desc || '';
     document.getElementById('dt-thesis').textContent = def.thesis || '';
 
+    // Decision cycle
+    updateCyclePanel(id);
+
     // Run button
     const btn = document.getElementById('dt-run-btn');
     btn.disabled = status === 'running';
@@ -1059,6 +1111,55 @@
     } catch (e) {}
   }
 
+  // ─── AGENT CYCLE ───────────────────────────────────────────────────────────
+  let cycleData = {};  // bot_id → last cycle snapshot
+
+  async function fetchCycle() {
+    try {
+      const res  = await fetch('/api/agent_cycle');
+      const data = await res.json();
+      if (data.error) return;
+      cycleData = data;
+      if (selectedBot) updateCyclePanel(selectedBot);
+    } catch (e) {}
+  }
+
+  function updateCyclePanel(id) {
+    const snap = cycleData[id];
+    if (!snap || !snap.observe) return;
+
+    const obs = snap.observe || {};
+    const dec = snap.think   || {};
+    const act = snap.act     || {};
+    const elapsed = snap.elapsed_ms;
+
+    // Observe: top 3 numeric features
+    const obsLines = Object.entries(obs)
+      .filter(([, v]) => v != null && typeof v === 'number')
+      .slice(0, 3)
+      .map(([k, v]) => `${k}=${v.toFixed ? v.toFixed(4) : v}`)
+      .join(' · ');
+    document.getElementById('csv-observe').textContent = obsLines || 'No features yet';
+
+    // Think: signal + reason
+    const sig = dec.signal || '—';
+    document.getElementById('csv-think').textContent = dec.reason || '—';
+    const tag = document.getElementById('cst-think');
+    tag.textContent = sig.toUpperCase();
+    tag.className = 'cs-tag ' + (sig === 'long' ? 'long' : sig === 'model' ? 'model' : 'flat');
+
+    // Act: position size
+    const pos = act.position ?? null;
+    document.getElementById('csv-act').textContent = pos != null
+      ? `Position: ${(pos * 100).toFixed(0)}% · Paper only`
+      : '—';
+
+    // Learn: cycle count + elapsed
+    const count = snap.cycle ?? 0;
+    document.getElementById('csv-learn').textContent =
+      `Cycle #${count + 1} logged · ${elapsed ?? '?'}ms`;
+  }
+
   // ─── RESEARCH ──────────────────────────────────────────────────────────────
   let rdLoaded = false;
   function openResearch() {
@@ -1118,9 +1219,12 @@
 
   // ─── BOOT ──────────────────────────────────────────────────────────────────
   async function boot() {
+    await fetchBots();
+    // Wait one animation frame so CSS flexbox finishes computing layout
+    // before reading clientWidth/clientHeight for the Three.js frustum.
+    await new Promise(r => requestAnimationFrame(r));
     initThree();
     ensureLabels();
-    await fetchBots();
     addLog('system', 'INFO', 'TradeLab agent workspace initialised — 6 agents standing by');
     addLog('system', 'INFO', 'Data: paper simulation only. No live orders executed.');
 
@@ -1132,9 +1236,12 @@
     await fetchQuotes();
     fetchSignals();
 
-    setInterval(fetchStatus, 3000);
-    setInterval(fetchQuotes, 300000);
+    fetchCycle();
+
+    setInterval(fetchStatus,  3000);
+    setInterval(fetchQuotes,  300000);
     setInterval(fetchSignals, 600000);
+    setInterval(fetchCycle,   10000);
   }
 
   boot();
