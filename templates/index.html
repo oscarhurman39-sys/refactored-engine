@@ -123,6 +123,14 @@
       font-size: 13px; color: #94a3b8; z-index: 99;
     }
 
+    /* ========== BACK BUTTON (for zoom) ========== */
+    #btn-back {
+      display: none; position: fixed; top: 56px; left: 16px;
+      background: rgba(30,41,59,0.9); color: #e0e6ed;
+      border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;
+      padding: 8px 14px; font-size: 16px; cursor: pointer; z-index: 250;
+    }
+
     @media (max-width: 768px) {
       #sidebar { width: 100%; }
       #main { padding: 8px; }
@@ -135,8 +143,8 @@
   <canvas id="c"></canvas>
 
   <div id="topbar">
-    <span class="title">⚡ Engine</span>
-    <button id="toggleSidebarBtn">☰</button>
+    <span class="title">&#x26A1; Engine</span>
+    <button id="toggleSidebarBtn">&#x2630;</button>
     <span id="balance">$10,000.00</span>
   </div>
 
@@ -171,6 +179,8 @@
 
   <div id="logbar">Log: system ready</div>
 
+  <button id="btn-back" onclick="zoomOut()">&#x2190; Back</button>
+
   <!-- Detail Modal -->
   <div id="detailModal" style="display:none; position:fixed; top:10%; left:10%; right:10%; bottom:10%; background:rgba(18,25,40,0.98); z-index:250; border-radius:16px; padding:24px; overflow:auto;">
     <button id="closeDetailBtn" style="position:absolute; top:16px; right:16px; background:none; border:none; color:#e0e6ed; font-size:24px;">&#x2715;</button>
@@ -178,10 +188,7 @@
     <canvas id="eqChart" width="400" height="200" style="border:1px solid #334155; border-radius:8px; margin-top:16px;"></canvas>
   </div>
 
-  <!-- Assign strip -->
   <div id="assignStrip" style="display:none; position:fixed; bottom:100px; left:16px; background:rgba(30,41,59,0.95); padding:12px; border-radius:12px; z-index:150; gap:8px; flex-wrap:wrap;"></div>
-
-  <!-- Loading screen -->
   <div id="loadingScreen" style="position:fixed; inset:0; background:#0a0f1a; display:flex; align-items:center; justify-content:center; z-index:9999; color:white; font-size:24px;">Loading...</div>
 
   <script>
@@ -205,12 +212,20 @@
       });
     }
 
+    let _zoomedBot = null;
+    function zoomTo(id) {
+      _zoomedBot = id;
+      document.getElementById('btn-back').style.display = 'block';
+    }
+    function zoomOut() {
+      _zoomedBot = null;
+      document.getElementById('btn-back').style.display = 'none';
+    }
+
     function drawKitchen() {
       ctx2d.clearRect(0,0,canvas.width,canvas.height);
       const w=canvas.width, h=canvas.height;
-
       ctx2d.fillStyle='#1e293b'; ctx2d.fillRect(0,0,w,h);
-
       ctx2d.strokeStyle='#334155'; ctx2d.lineWidth=1;
       for(let i=0;i<w;i+=80) for(let j=0;j<h;j+=80) ctx2d.strokeRect(i,j,80,80);
 
@@ -223,7 +238,6 @@
 
       ctx2d.fillStyle='#92400e'; ctx2d.fillRect(560,310,120,50);
       ctx2d.fillStyle='#fef3c7'; ctx2d.fillText('Bar',580,338);
-
       ctx2d.fillStyle='#334155';
       for(let sx=580;sx<=660;sx+=40){ctx2d.beginPath();ctx2d.arc(sx+10,370,14,0,Math.PI*2);ctx2d.fill();}
 
@@ -238,6 +252,10 @@
         ctx2d.fillText(id.substring(0,2).toUpperCase(),p.x,p.y+4);
         ctx2d.font='9px sans-serif';
         ctx2d.fillText(STATUS[id]||'idle',p.x,p.y-20);
+        if(_zoomedBot===id){
+          ctx2d.beginPath(); ctx2d.arc(p.x,p.y,22,0,Math.PI*2);
+          ctx2d.strokeStyle='#facc15'; ctx2d.lineWidth=3; ctx2d.stroke();
+        }
       }
     }
 
@@ -341,7 +359,7 @@
         ind.id='ind-'+bot.id; row.appendChild(ind);
         const info=document.createElement('span');
         info.textContent=bot.name+' ('+bot.source+')'; row.appendChild(info);
-        row.addEventListener('click',()=>openDetail(bot.id));
+        row.addEventListener('click',()=>{ openDetail(bot.id); zoomTo(bot.id); });
         container.appendChild(row);
       });
     }
@@ -403,19 +421,21 @@
     document.getElementById('mobRunAllBtn')?.addEventListener('click',runAll);
 
     document.addEventListener('keydown',e=>{
-      if(e.key==='Escape'){closeDetail();closeResearch();}
-      if(e.ctrlKey&&e.key==='s'){e.preventDefault();toggleSidebar();}
-      if(e.ctrlKey&&e.key==='r'){e.preventDefault();runAll();}
+      if(e.key==='Escape'){ closeDetail(); closeResearch(); zoomOut(); }
+      if(e.ctrlKey&&e.key==='s'){ e.preventDefault(); toggleSidebar(); }
+      if(e.ctrlKey&&e.key==='r'){ e.preventDefault(); runAll(); }
     });
 
-    // ===== SERVICE WORKER =====
+    document.addEventListener('dblclick',e=>{
+      if(e.target===document.body||e.target===canvas) resetData();
+    });
+
     if('serviceWorker' in navigator){
       window.addEventListener('load',()=>{
         navigator.serviceWorker.register('/static/sw.js').catch(()=>{});
       });
     }
 
-    // ===== INIT =====
     let _firstFrameDone=false;
     function hideLoading(){
       const loader=document.getElementById('loadingScreen');
