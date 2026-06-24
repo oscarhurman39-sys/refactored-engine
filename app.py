@@ -363,6 +363,114 @@ def api_bots():
     ])
 
 
+@app.route("/api/signal")
+def api_signal():
+    """Current trading signals from each strategy on live GLD data.
+
+    Runs signal functions on the latest cached GLD bars — fast because
+    _fetch_gld_live() is already cached hourly by the run endpoint.
+    Returns plain-English reasons so the dashboard can show WHY each bot
+    is long/flat right now.
+
+    RESEARCH/EDUCATION ONLY — paper signals, no order execution.
+    """
+    try:
+        gld = _fetch_gld_live()
+    except Exception:
+        return jsonify({"error": "GLD data unavailable"}), 502
+
+    close     = gld["Close"]
+    last_date = str(gld.index[-1].date())
+    last_px   = float(close.iloc[-1])
+    out: dict = {}
+
+    # Bot 1 — SMA crossover
+    try:
+        ma50  = float(close.rolling(50).mean().iloc[-1])
+        ma200 = float(close.rolling(200).mean().iloc[-1])
+        pos   = 1.0 if ma50 > ma200 else 0.0
+        gap   = (ma50 - ma200) / ma200 * 100
+        out["bot1"] = {
+            "signal": "long" if pos else "flat",
+            "value":  pos,
+            "reason": f"MA50 ${ma50:.2f} vs MA200 ${ma200:.2f} ({gap:+.1f}%)",
+        }
+    except Exception as exc:
+        out["bot1"] = {"signal": "unknown", "value": 0.0, "reason": str(exc)}
+
+    # Bot 2 — RSI mean reversion
+    try:
+        rsi_s = bot2_meanrev._rsi(close, period=14)
+        rsi   = float(rsi_s.iloc[-1])
+        pos   = float(bot2_meanrev.signal(gld, period=14,
+                                          entry_thresh=30, exit_thresh=50).iloc[-1])
+        label = ("oversold" if rsi < 30 else
+                 "neutral" if rsi < 50 else
+                 "overbought — exit zone")
+        out["bot2"] = {
+            "signal": "long" if pos else "flat",
+            "value":  pos,
+            "reason": f"RSI(14)={rsi:.1f} — {label}",
+        }
+    except Exception as exc:
+        out["bot2"] = {"signal": "unknown", "value": 0.0, "reason": str(exc)}
+
+    # Bot 3 — Donchian breakout
+    try:
+        pos      = float(bot3_breakout.signal(gld, lookback=20,
+                                               stop_atr_mult=2.0).iloc[-1])
+        high20   = float(gld["High"].rolling(20).max().iloc[-2])
+        gap_pct  = (last_px - high20) / high20 * 100
+        state    = "in breakout" if pos else "below resistance"
+        out["bot3"] = {
+            "signal": "long" if pos else "flat",
+            "value":  pos,
+            "reason": f"Price ${last_px:.2f}, 20d high ${high20:.2f} ({gap_pct:+.1f}%) — {state}",
+        }
+    except Exception as exc:
+        out["bot3"] = {"signal": "unknown", "value": 0.0, "reason": str(exc)}
+
+    # Bot 4 — PEAD (runs on GARCH simulation, no live equivalent)
+    try:
+        garch = _get_data("garch")
+        pos   = float(bot4_pead.signal(garch, hold_days=5,
+                                        threshold=0.05).iloc[-1])
+        out["bot4"] = {
+            "signal": "long" if pos else "flat",
+            "value":  pos,
+            "reason": "GARCH sim — no live earnings data available",
+        }
+    except Exception as exc:
+        out["bot4"] = {"signal": "unknown", "value": 0.0, "reason": str(exc)}
+
+    # Bot 5 — Volatility targeting
+    try:
+        pos  = float(bot5_voltarget.signal(gld, target_vol=0.10,
+                                            window=20).iloc[-1])
+        rvol = float(close.pct_change().rolling(20).std().iloc[-1]) * (252 ** 0.5)
+        out["bot5"] = {
+            "signal": f"{pos:.0%} long" if pos > 0 else "flat",
+            "value":  pos,
+            "reason": f"Realized vol {rvol:.1%} → size {pos:.0%} of target",
+        }
+    except Exception as exc:
+        out["bot5"] = {"signal": "unknown", "value": 0.0, "reason": str(exc)}
+
+    # Bot 6 — Stat Arb (synthetic pairs, no live GLD signal)
+    out["bot6"] = {
+        "signal": "model",
+        "value":  0.0,
+        "reason": "Synthetic cointegrated pair — spread model only",
+    }
+
+    return jsonify({
+        "gld_price": round(last_px, 2),
+        "as_of":     last_date,
+        "signals":   out,
+        "disclaimer": "Paper signals — research/education only. No orders executed.",
+    })
+
+
 @app.route("/api/status")
 def api_status():
     """Live status snapshot for all bots.  Polled by the PWA dashboard.

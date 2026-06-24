@@ -249,12 +249,25 @@
     .ld-icon { font-size: 30px; color: var(--gold); text-shadow: 0 0 22px rgba(201,162,39,0.6); }
     .ld-txt  { font-size: 11px; color: var(--parch-dim); font-family:'Courier New',monospace; letter-spacing: 0.2em; text-transform: uppercase; }
 
+    /* LIVE SIGNAL STRIP */
+    .bc-sig { padding: 1px 9px 3px; font-family:'Courier New',monospace; display: flex; gap: 6px; align-items: baseline; min-height: 13px; }
+    .sig-label { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0; }
+    .sig-reason{ font-size: 8px; color: var(--parch-drk); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+
+    /* MOBILE OVERLAY (closes panel on outside tap) */
+    #mob-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.55); z-index: 140;
+    }
+    #mob-overlay.show { display: block; }
+
     @media (max-width: 680px) {
-      #ctrl { left: -290px; transition: left 0.25s cubic-bezier(0.4,0,0.2,1); }
+      #ctrl { left: -290px; transition: left 0.25s cubic-bezier(0.4,0,0.2,1); width: min(286px, 85vw); }
       #ctrl.mob-open { left: 0; }
       #mob-toggle { display: flex; }
-      .tc:nth-child(n+4) { display: none; }
-      #toast { left: 50%; }
+      .tc:nth-child(n+3) { display: none; }
+      #toast { left: 50%; transform: translateX(-50%); }
+      #btn-back { left: 10px; top: 56px; }
     }
   </style>
 </head>
@@ -289,11 +302,12 @@
   </div>
 
   <div id="logbar">
-    <span id="log-msg">&#x25C6; Guild ready &#x2014; awaiting orders</span>
+    <span id="log-msg">Guild ready &#x2014; awaiting orders</span>
     <span id="log-time"></span>
     <span id="conn-status">&#x25CB;</span>
   </div>
 
+  <div id="mob-overlay"></div>
   <button id="btn-back" onclick="zoomOut()">&#x2190; Back</button>
 
   <div id="toast"></div>
@@ -737,7 +751,7 @@
     const dot = document.getElementById('conn-dot');
     const cs  = document.getElementById('conn-status');
     if (dot) dot.style.color = col;
-    if (cs)  { cs.textContent = online ? '&#x25CF;' : '&#x25CB;'; cs.style.color = col; }
+    if (cs)  { cs.innerHTML = online ? '&#x25CF;' : '&#x25CB;'; cs.style.color = col; }
   }
 
   // ============================================================
@@ -853,6 +867,7 @@
         </div>
         <div class="bc-class" id="cls-${bot.id}">${esc(BOT_CLASSES[bot.id]||'')} &middot; ${esc(bot.source)}</div>
         <div class="bc-hpbar"><div class="bc-hpfill" id="hp-${bot.id}"></div></div>
+        <div class="bc-sig" id="sig-${bot.id}"></div>
         <div class="bc-sub">${esc(bot.full)}</div>
         <div class="bc-cagr" id="cagr-${bot.id}"></div>
         <div class="bc-spark" id="spark-${bot.id}"></div>
@@ -931,6 +946,18 @@
         cagrEl.style.color = ch.cagrText.startsWith('-') ? '#f87171' : '#4ade80';
         cagrEl.style.display = 'block';
       } else { cagrEl.style.display = 'none'; }
+    }
+    // Live signal strip
+    const sigEl = document.getElementById('sig-' + id);
+    if (sigEl) {
+      const s = liveSignals[id];
+      if (s) {
+        const col = s.signal === 'long' || s.signal.includes('long') ? '#4ade80' :
+                    s.signal === 'flat' ? '#8b7355' : '#f87171';
+        sigEl.innerHTML = `<span class="sig-label" style="color:${col}">${esc(s.signal)}</span><span class="sig-reason">${esc(s.reason)}</span>`;
+      } else {
+        sigEl.innerHTML = '';
+      }
     }
     if (_expandedBot === id) { fillCardMetrics(id); drawCardEquity(id); }
   }
@@ -1034,6 +1061,28 @@
   //  CANVAS INTERACTION
   // ============================================================
   const CTRL_W = 286;
+  // On mobile the panel slides away — canvas is full-width when panel is closed
+  function effectiveCW() {
+    if (window.innerWidth > 680) return CTRL_W;
+    return document.getElementById('ctrl').classList.contains('mob-open') ? CTRL_W : 0;
+  }
+
+  // ============================================================
+  //  LIVE SIGNALS
+  // ============================================================
+  const liveSignals = {};
+  async function fetchSignals() {
+    try {
+      const r = await fetch('/api/signal');
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.signals) {
+        Object.entries(d.signals).forEach(([id, s]) => { liveSignals[id] = s; });
+        BOTS.forEach(b => refreshCard(b.id));
+      }
+    } catch(_) {}
+  }
+
   function zoomTo(id)  { _zoomedBot = id;   document.getElementById('btn-back').style.display = 'block'; }
   function zoomOut()   { _zoomedBot = null;  document.getElementById('btn-back').style.display = 'none';  }
 
@@ -1041,13 +1090,13 @@
     for (const [id, ch] of Object.entries(chars)) { if (ch.hitTest(cx, cy)) { toggleCard(id); return; } }
     if (scoutChar.hitTest(cx, cy)) openResearch();
   }
-  canvas.addEventListener('click', e => { if (e.clientX > CTRL_W) handlePick(e.clientX, e.clientY); });
+  canvas.addEventListener('click', e => { if (e.clientX > effectiveCW()) handlePick(e.clientX, e.clientY); });
   canvas.addEventListener('touchend', e => {
     const t = e.changedTouches?.[0];
-    if (t && t.clientX > CTRL_W) handlePick(t.clientX, t.clientY);
+    if (t && t.clientX > effectiveCW()) handlePick(t.clientX, t.clientY);
   }, { passive: true });
   canvas.addEventListener('mousemove', e => {
-    if (e.clientX <= CTRL_W) { canvas.classList.remove('hovering'); return; }
+    if (e.clientX <= effectiveCW()) { canvas.classList.remove('hovering'); return; }
     canvas.classList.toggle('hovering', [...Object.values(chars), scoutChar].some(c => c.hitTest(e.clientX, e.clientY)));
   });
 
@@ -1096,9 +1145,11 @@
     startClock();
     fetchMarket().then(renderMarket).catch(() => renderMarket({}));
     fetchResearch().then(d => { _research = d; renderResearch(d); }).catch(() => {});
+    fetchSignals();
     pollStatus();
     setInterval(() => fetchMarket().then(renderMarket).catch(() => {}), 5 * 60 * 1000);
     setInterval(() => fetchResearch().then(d => { _research = d; renderResearch(d); }).catch(() => {}), 60 * 60 * 1000);
+    setInterval(fetchSignals, 10 * 60 * 1000);
     setInterval(pollStatus, 3000);
     requestAnimationFrame(animate);
   }
@@ -1110,11 +1161,17 @@
   // ============================================================
   document.getElementById('btn-run-all').addEventListener('click', runAll);
   document.getElementById('close-rd').addEventListener('click', closeResearch);
+  function closeMobilePanel() {
+    document.getElementById('ctrl').classList.remove('mob-open');
+    document.getElementById('mob-overlay').classList.remove('show');
+  }
   document.getElementById('mob-toggle').addEventListener('click', () => {
-    document.getElementById('ctrl').classList.toggle('mob-open');
+    const open = document.getElementById('ctrl').classList.toggle('mob-open');
+    document.getElementById('mob-overlay').classList.toggle('show', open);
   });
+  document.getElementById('mob-overlay').addEventListener('click', closeMobilePanel);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeResearch(); zoomOut(); if (_expandedBot) toggleCard(_expandedBot); }
+    if (e.key === 'Escape') { closeResearch(); zoomOut(); closeMobilePanel(); if (_expandedBot) toggleCard(_expandedBot); }
     if ((e.ctrlKey || e.metaKey) && e.key === 'r') { e.preventDefault(); runAll(); }
   });
   if ('serviceWorker' in navigator) {
