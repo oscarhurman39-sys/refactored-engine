@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Refactored Engine – Trading Backtest Harness</title>
   <style>
-    /* ========== RESET & BASE ========== */
     * { margin:0; padding:0; box-sizing:border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -15,9 +14,8 @@
     canvas#c {
       position: fixed; top: 0; left: 0; width: 100%; height: 100%;
       z-index: -1; pointer-events: none;
+      touch-action: manipulation; /* prevents double-tap zoom */
     }
-
-    /* ========== TOP BAR ========== */
     #topbar {
       position: fixed; top:0; left:0; right:0; height: 48px;
       background: rgba(10,15,26,0.92); backdrop-filter: blur(12px);
@@ -33,8 +31,13 @@
     }
     #topbar button:hover { background: rgba(255,255,255,0.05); }
     #balance { font-weight: 600; color: #4ade80; margin-left: 16px; }
-
-    /* ========== SIDEBAR ========== */
+    #badges { display: flex; gap: 6px; margin-left: 16px; }
+    .bdg {
+      width: 14px; height: 14px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.3);
+      background: #1e293b;
+      cursor: pointer;
+    }
     #sidebar {
       position: fixed; top:48px; left:0; bottom:0; width: 260px;
       background: rgba(18,25,40,0.94); backdrop-filter: blur(10px);
@@ -55,8 +58,6 @@
       width: 10px; height: 10px; border-radius: 50%; background: #4ade80;
     }
     .sidebar-row .bot-indicator.off { background: #f87171; }
-
-    /* ========== MAIN PANELS ========== */
     #main {
       position: absolute; top:48px; left:0; right:0; bottom:0;
       display: flex; flex-direction: column; overflow: hidden;
@@ -70,8 +71,6 @@
     }
     #market-panel { flex: 1; }
     #research-panel { flex: 0 0 300px; }
-
-    /* ========== RESEARCH DRAWER ========== */
     #researchDrawer {
       position: fixed; top:48px; right:-400px; width: 380px; bottom:0;
       background: rgba(18,25,40,0.96); backdrop-filter: blur(16px);
@@ -85,8 +84,6 @@
       position: absolute; top:12px; right:16px; background: none; border: none;
       color: #e0e6ed; font-size: 24px; cursor: pointer;
     }
-
-    /* ========== TOAST ========== */
     #toast {
       position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
       background: rgba(30,41,59,0.95); backdrop-filter: blur(10px);
@@ -95,8 +92,6 @@
       transition: opacity 0.3s; white-space: nowrap;
     }
     #toast.show { opacity: 1; }
-
-    /* ========== RAIN (money rain) ========== */
     #rain {
       position: fixed; top:0; left:0; width:100%; height:100%;
       pointer-events: none; z-index: 300;
@@ -106,37 +101,32 @@
       opacity: 0.8;
     }
     @keyframes fall { 0% { transform: translateY(-10vh); } 100% { transform: translateY(110vh); } }
-
-    /* ========== MOBILE BOTTOM BAR ========== */
     #mobbar {
       display: none; position: fixed; bottom:0; left:0; right:0; height: 56px;
       background: rgba(18,25,40,0.95); border-top: 1px solid rgba(255,255,255,0.08);
       justify-content: space-around; align-items: center; z-index: 100;
     }
     #mobbar button { background: none; border: none; color: #e0e6ed; font-size: 16px; padding: 8px; }
-
-    /* ========== LOG BAR ========== */
     #logbar {
       position: fixed; bottom:0; left:0; right:0; height: 40px;
       background: rgba(10,15,26,0.9); border-top: 1px solid rgba(255,255,255,0.06);
       display: flex; align-items: center; padding: 0 16px;
       font-size: 13px; color: #94a3b8; z-index: 99;
     }
-
-    /* ========== BACK BUTTON (for zoom) ========== */
+    #connection-status { margin-left: 8px; font-weight: bold; font-size: 12px; }
     #btn-back {
       display: none; position: fixed; top: 56px; left: 16px;
       background: rgba(30,41,59,0.9); color: #e0e6ed;
       border: 1px solid rgba(255,255,255,0.2); border-radius: 8px;
       padding: 8px 14px; font-size: 16px; cursor: pointer; z-index: 250;
     }
-
     @media (max-width: 768px) {
       #sidebar { width: 100%; }
       #main { padding: 8px; }
       #mobbar { display: flex; }
       #logbar { bottom: 56px; }
     }
+    .hovering { cursor: pointer; }
   </style>
 </head>
 <body>
@@ -146,6 +136,7 @@
     <span class="title">&#x26A1; Engine</span>
     <button id="toggleSidebarBtn">&#x2630;</button>
     <span id="balance">$10,000.00</span>
+    <div id="badges"></div>
   </div>
 
   <div id="sidebar">
@@ -177,7 +168,7 @@
     <button id="mobRunAllBtn">&#x25B6; All</button>
   </div>
 
-  <div id="logbar">Log: system ready</div>
+  <div id="logbar">Log: system ready <span id="connection-status"></span></div>
 
   <button id="btn-back" onclick="zoomOut()">&#x2190; Back</button>
 
@@ -188,387 +179,225 @@
   </div>
 
   <script>
-    // ========== 2D CANVAS KITCHEN SCENE (replaces Three.js) ==========
+    // ========== 2D CANVAS KITCHEN SCENE (improved) ==========
     const canvas = document.getElementById('c');
     const ctx2d = canvas.getContext('2d');
-    function resizeCanvas() { canvas.width = innerWidth; canvas.height = innerHeight; }
-    resizeCanvas();
+
+    // Off-screen canvas for static kitchen background (rendered once on resize)
+    const bgCanvas = document.createElement('canvas');
+    const bgCtx = bgCanvas.getContext('2d');
+
+    function resizeCanvas() {
+      canvas.width = innerWidth;
+      canvas.height = innerHeight;
+      // Resize background canvas and redraw kitchen
+      bgCanvas.width = canvas.width;
+      bgCanvas.height = canvas.height;
+      drawKitchenBg(bgCanvas.width, bgCanvas.height);
+    }
     window.addEventListener('resize', resizeCanvas);
 
-    // ---------- Helper Drawing Functions ----------
-    function _rrect(ctx,x,y,w,h,r) {
-      ctx.beginPath();
-      ctx.moveTo(x+r,y);
-      ctx.lineTo(x+w-r,y);
-      ctx.quadraticCurveTo(x+w,y,x+w,y+r);
-      ctx.lineTo(x+w,y+h-r);
-      ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
-      ctx.lineTo(x+r,y+h);
-      ctx.quadraticCurveTo(x,y+h,x,y+h-r);
-      ctx.lineTo(x,y+r);
-      ctx.quadraticCurveTo(x,y,x+r,y);
-      ctx.closePath();
-    }
-    function _sparkline(ctx,vals,x,y,w,h,color) {
-      if(vals.length<2)return;
-      const mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;
-      ctx.save();
-      ctx.beginPath();
-      vals.forEach((v,i)=>{
-        const px=x+(i/(vals.length-1))*w,py=y+h-((v-mn)/rng)*h;
-        i?ctx.lineTo(px,py):ctx.moveTo(px,py);
-      });
-      ctx.strokeStyle=color;
-      ctx.lineWidth=1;
-      ctx.stroke();
-      ctx.lineTo(x+w,y+h);
-      ctx.lineTo(x,y+h);
-      ctx.closePath();
-      ctx.fillStyle=color+'20';
-      ctx.fill();
-      ctx.restore();
-    }
+    // ---------- Drawing helpers (unchanged) ----------
+    function _rrect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();}
+    function _sparkline(ctx,vals,x,y,w,h,color){if(vals.length<2)return;const mn=Math.min(...vals),mx=Math.max(...vals),rng=mx-mn||1;ctx.save();ctx.beginPath();vals.forEach((v,i)=>{const px=x+(i/(vals.length-1))*w,py=y+h-((v-mn)/rng)*h;i?ctx.lineTo(px,py):ctx.moveTo(px,py);});ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();ctx.lineTo(x+w,y+h);ctx.lineTo(x,y+h);ctx.closePath();ctx.fillStyle=color+'20';ctx.fill();ctx.restore();}
 
-    // ---------- New detailed kitchen drawing function ----------
-    function drawKitchen(W, H, t) {
+    // ---------- Kitchen background drawn once onto bgCanvas ----------
+    function drawKitchenBg(W, H) {
       const AH=H-82, Y0=50;
-      // wall gradient
-      const wg=ctx2d.createLinearGradient(0,Y0,0,Y0+AH*0.62);
+      const wg=bgCtx.createLinearGradient(0,Y0,0,Y0+AH*0.62);
       wg.addColorStop(0,'#ede5d8'); wg.addColorStop(1,'#f5edd8');
-      ctx2d.fillStyle=wg; ctx2d.fillRect(0,Y0,W,AH*0.62);
-      // floor gradient
-      const fg=ctx2d.createLinearGradient(0,Y0+AH*0.58,0,H-32);
+      bgCtx.fillStyle=wg; bgCtx.fillRect(0,Y0,W,AH*0.62);
+      const fg=bgCtx.createLinearGradient(0,Y0+AH*0.58,0,H-32);
       fg.addColorStop(0,'#2a2d31'); fg.addColorStop(1,'#22252a');
-      ctx2d.fillStyle=fg; ctx2d.fillRect(0,Y0+AH*0.58,W,AH*0.42+32);
-      // floor tiles
-      ctx2d.strokeStyle='rgba(0,0,0,0.25)'; ctx2d.lineWidth=1;
+      bgCtx.fillStyle=fg; bgCtx.fillRect(0,Y0+AH*0.58,W,AH*0.42+32);
+      bgCtx.strokeStyle='rgba(0,0,0,0.25)'; bgCtx.lineWidth=1;
       const tw=Math.max(40,W/20), th=tw*0.6;
-      for(let x=0;x<W;x+=tw){ctx2d.beginPath();ctx2d.moveTo(x,Y0+AH*0.58);ctx2d.lineTo(x,H-32);ctx2d.stroke();}
-      for(let y=Y0+AH*0.58;y<H-32;y+=th){ctx2d.beginPath();ctx2d.moveTo(0,y);ctx2d.lineTo(W,y);ctx2d.stroke();}
-      // back counter
+      for(let x=0;x<W;x+=tw){bgCtx.beginPath();bgCtx.moveTo(x,Y0+AH*0.58);bgCtx.lineTo(x,H-32);bgCtx.stroke();}
+      for(let y=Y0+AH*0.58;y<H-32;y+=th){bgCtx.beginPath();bgCtx.moveTo(0,y);bgCtx.lineTo(W,y);bgCtx.stroke();}
       const cY=Y0+AH*0.51;
-      ctx2d.fillStyle='#b07038'; ctx2d.fillRect(W*0.15,cY,W*0.83,AH*0.065);
-      ctx2d.fillStyle='rgba(0,0,0,0.15)'; ctx2d.fillRect(W*0.15,cY+AH*0.065,W*0.83,2);
-      // tile backsplash
-      ctx2d.fillStyle='#f5f3ee'; ctx2d.fillRect(W*0.16,cY-AH*0.11,W*0.81,AH*0.11);
-      ctx2d.strokeStyle='#ddd9d0'; ctx2d.lineWidth=0.8;
-      for(let r=0;r<4;r++){ctx2d.beginPath();ctx2d.moveTo(W*0.16,cY-AH*0.11+r*(AH*0.028));ctx2d.lineTo(W*0.97,cY-AH*0.11+r*(AH*0.028));ctx2d.stroke();}
-      // upper cabinets
-      ctx2d.fillStyle='#c8903a';
-      ctx2d.fillRect(W*0.16,Y0+AH*0.16,W*0.81,AH*0.24);
-      ctx2d.strokeStyle='rgba(0,0,0,0.12)'; ctx2d.lineWidth=1.5;
+      bgCtx.fillStyle='#b07038'; bgCtx.fillRect(W*0.15,cY,W*0.83,AH*0.065);
+      bgCtx.fillStyle='rgba(0,0,0,0.15)'; bgCtx.fillRect(W*0.15,cY+AH*0.065,W*0.83,2);
+      bgCtx.fillStyle='#f5f3ee'; bgCtx.fillRect(W*0.16,cY-AH*0.11,W*0.81,AH*0.11);
+      bgCtx.strokeStyle='#ddd9d0'; bgCtx.lineWidth=0.8;
+      for(let r=0;r<4;r++){bgCtx.beginPath();bgCtx.moveTo(W*0.16,cY-AH*0.11+r*(AH*0.028));bgCtx.lineTo(W*0.97,cY-AH*0.11+r*(AH*0.028));bgCtx.stroke();}
+      bgCtx.fillStyle='#c8903a';
+      bgCtx.fillRect(W*0.16,Y0+AH*0.16,W*0.81,AH*0.24);
+      bgCtx.strokeStyle='rgba(0,0,0,0.12)'; bgCtx.lineWidth=1.5;
       const cw=W*0.81/5;
-      for(let i=0;i<5;i++){ctx2d.beginPath();ctx2d.rect(W*0.16+i*cw+2,Y0+AH*0.17,cw-4,AH*0.22);ctx2d.stroke();}
-      // glass inserts
-      ctx2d.fillStyle='rgba(180,220,255,0.25)';
-      for(let i=0;i<5;i++){ctx2d.fillRect(W*0.16+i*cw+6,Y0+AH*0.19,cw-12,AH*0.18);}
-      // A-frame timber left side
+      for(let i=0;i<5;i++){bgCtx.beginPath();bgCtx.rect(W*0.16+i*cw+2,Y0+AH*0.17,cw-4,AH*0.22);bgCtx.stroke();}
+      bgCtx.fillStyle='rgba(180,220,255,0.25)';
+      for(let i=0;i<5;i++){bgCtx.fillRect(W*0.16+i*cw+6,Y0+AH*0.19,cw-12,AH*0.18);}
       const bm='#b07828';
-      const afw=W*0.17;
-      const afY2=Y0+AH*0.62;
-      ctx2d.fillStyle=bm;
-      ctx2d.fillRect(W*0.02,Y0,W*0.018,afY2-Y0);
-      ctx2d.fillRect(W*0.13,Y0,W*0.018,afY2-Y0);
-      [AH*0.18,AH*0.38,AH*0.55].forEach(dy=>{
-        ctx2d.fillRect(W*0.02,Y0+dy,afw,AH*0.018);
-      });
-      // X bracing
-      ctx2d.strokeStyle=bm; ctx2d.lineWidth=Math.max(4,W*0.01);
-      ctx2d.beginPath(); ctx2d.moveTo(W*0.02,Y0+AH*0.18); ctx2d.lineTo(W*0.148,Y0+AH*0.38); ctx2d.stroke();
-      ctx2d.beginPath(); ctx2d.moveTo(W*0.148,Y0+AH*0.18); ctx2d.lineTo(W*0.02,Y0+AH*0.38); ctx2d.stroke();
-      // pendant lights over island
+      const afw=W*0.17, afY1=Y0, afY2=Y0+AH*0.62;
+      bgCtx.fillStyle=bm;
+      bgCtx.fillRect(W*0.02,afY1,W*0.018,afY2-afY1);
+      bgCtx.fillRect(W*0.13,afY1,W*0.018,afY2-afY1);
+      [AH*0.18,AH*0.38,AH*0.55].forEach(dy=>{bgCtx.fillRect(W*0.02,Y0+dy,afw,AH*0.018);});
+      bgCtx.strokeStyle=bm; bgCtx.lineWidth=Math.max(4,W*0.01);
+      bgCtx.beginPath(); bgCtx.moveTo(W*0.02,Y0+AH*0.18); bgCtx.lineTo(W*0.148,Y0+AH*0.38); bgCtx.stroke();
+      bgCtx.beginPath(); bgCtx.moveTo(W*0.148,Y0+AH*0.18); bgCtx.lineTo(W*0.02,Y0+AH*0.38); bgCtx.stroke();
       [0.32,0.50,0.68].forEach(fx=>{
         const lx=W*fx, ly=Y0+AH*0.54;
-        ctx2d.strokeStyle='#303030'; ctx2d.lineWidth=2;
-        ctx2d.beginPath(); ctx2d.moveTo(lx,Y0+AH*0.20); ctx2d.lineTo(lx,ly); ctx2d.stroke();
-        ctx2d.fillStyle='#c4a060';
-        ctx2d.beginPath();
-        ctx2d.moveTo(lx-W*0.025,ly); ctx2d.lineTo(lx+W*0.025,ly);
-        ctx2d.lineTo(lx+W*0.015,ly+AH*0.035); ctx2d.lineTo(lx-W*0.015,ly+AH*0.035);
-        ctx2d.closePath(); ctx2d.fill();
-        const gw=ctx2d.createRadialGradient(lx,ly,0,lx,ly,W*0.06);
+        bgCtx.strokeStyle='#303030'; bgCtx.lineWidth=2;
+        bgCtx.beginPath(); bgCtx.moveTo(lx,Y0+AH*0.20); bgCtx.lineTo(lx,ly); bgCtx.stroke();
+        bgCtx.fillStyle='#c4a060'; bgCtx.beginPath();
+        bgCtx.moveTo(lx-W*0.025,ly); bgCtx.lineTo(lx+W*0.025,ly); bgCtx.lineTo(lx+W*0.015,ly+AH*0.035); bgCtx.lineTo(lx-W*0.015,ly+AH*0.035); bgCtx.closePath(); bgCtx.fill();
+        const gw=bgCtx.createRadialGradient(lx,ly,0,lx,ly,W*0.06);
         gw.addColorStop(0,'rgba(255,220,100,0.18)'); gw.addColorStop(1,'rgba(255,220,100,0)');
-        ctx2d.fillStyle=gw; ctx2d.beginPath(); ctx2d.arc(lx,ly,W*0.06,0,Math.PI*2); ctx2d.fill();
+        bgCtx.fillStyle=gw; bgCtx.beginPath(); bgCtx.arc(lx,ly,W*0.06,0,Math.PI*2); bgCtx.fill();
       });
-      // kitchen island
       const iY=Y0+AH*0.67;
-      ctx2d.fillStyle='#c8903a'; ctx2d.fillRect(W*0.22,iY,W*0.56,AH*0.065);
-      ctx2d.fillStyle='#b07038'; ctx2d.fillRect(W*0.215,iY-AH*0.01,W*0.57,AH*0.012);
-      ctx2d.strokeStyle='rgba(0,0,0,0.1)'; ctx2d.lineWidth=1;
+      bgCtx.fillStyle='#c8903a'; bgCtx.fillRect(W*0.22,iY,W*0.56,AH*0.065);
+      bgCtx.fillStyle='#b07038'; bgCtx.fillRect(W*0.215,iY-AH*0.01,W*0.57,AH*0.012);
+      bgCtx.strokeStyle='rgba(0,0,0,0.1)'; bgCtx.lineWidth=1;
       const iw=W*0.56/3;
-      for(let i=1;i<3;i++){ctx2d.beginPath();ctx2d.moveTo(W*0.22+i*iw,iY);ctx2d.lineTo(W*0.22+i*iw,iY+AH*0.065);ctx2d.stroke();}
-      // island label
-      ctx2d.textAlign='center';
-      ctx2d.font=`${Math.max(8,W*0.009)}px "Courier New",monospace`;
-      ctx2d.fillStyle='rgba(190,155,100,0.7)';
-      ctx2d.fillText('KITCHEN ISLAND',W*0.50,iY+AH*0.048);
+      for(let i=1;i<3;i++){bgCtx.beginPath();bgCtx.moveTo(W*0.22+i*iw,iY);bgCtx.lineTo(W*0.22+i*iw,iY+AH*0.065);bgCtx.stroke();}
+      bgCtx.textAlign='center'; bgCtx.font=`${Math.max(8,W*0.009)}px "Courier New",monospace`;
+      bgCtx.fillStyle='rgba(190,155,100,0.7)';
+      bgCtx.fillText('KITCHEN ISLAND',W*0.50,iY+AH*0.048);
     }
 
-    // ---------- BotCharacter Class ----------
+    // ---------- BotCharacter class (unchanged) ----------
     class BotCharacter {
       constructor(id, bot, rx, ry) {
-        this.id = id;
-        this.bot = bot;
-        this.rx = rx;
-        this.ry = ry;
-        this.breathP = Math.random() * Math.PI * 2;
-        this.swayP = Math.random() * Math.PI * 2;
-        this.blinkT = 2 + Math.random() * 3;
-        this.blinking = false;
-        this.blinkProg = 0;
-        this.wanderDX = 0;
-        this.waitT = 0;
-        this.jumpY = 0;
-        this.shakeX = 0;
-        this.flashA = 0;
-        this.equityValues = [];
-        this.statusState = 'idle';
-        this.cagrText = '';
-        this.lastBounds = { x: 0, y: 0, w: 0, h: 0 };
+        this.id = id; this.bot = bot; this.rx = rx; this.ry = ry;
+        this.breathP = Math.random()*Math.PI*2; this.swayP = Math.random()*Math.PI*2;
+        this.blinkT = 2+Math.random()*3; this.blinking = false; this.blinkProg = 0;
+        this.wanderDX = 0; this.waitT = 0;
+        this.jumpY = 0; this.shakeX = 0; this.flashA = 0;
+        this.equityValues = []; this.statusState = 'idle';
+        this.cagrText = ''; this.lastBounds = null;
       }
       homeX(W) { return W * this.rx; }
-      homeY(H) { const AH = H - 82; return 50 + AH * this.ry; }
+      homeY(H) { const AH = H-82; return 50 + AH * this.ry; }
       update(dt, t, W, H) {
-        this.breathP += dt * 1.2;
-        this.swayP += dt * 0.8;
-        this.blinkT -= dt;
-        if (this.blinkT <= 0 && !this.blinking) { this.blinking = true; this.blinkProg = 0; }
-        if (this.blinking) { this.blinkProg += dt * 8; if (this.blinkProg >= 1) { this.blinking = false; this.blinkT = 2 + Math.random() * 4; } }
-        const s = this.statusState, hx = this.homeX(W), hy = this.homeY(H);
-        if (s === 'idle') {
-          const tx = hx + this.wanderDX;
-          if (Math.abs(tx - (hx + this.wanderDX - this.wanderDX)) < 2) {
-            this.waitT -= dt;
-            if (this.waitT <= 0) { this.wanderDX = (Math.random() - 0.5) * (W * 0.08); this.waitT = 1.5 + Math.random() * 4; }
-          }
-          this._cx = hx + this.wanderDX + Math.sin(this.swayP) * 3;
-          this._cy = hy + Math.sin(t * 2.8 + this.swayP) * 2;
-          this.jumpY = 0;
-          this.shakeX = 0;
+        this.breathP += dt*1.2; this.swayP += dt*0.8; this.blinkT -= dt;
+        if (this.blinkT<=0 && !this.blinking) { this.blinking=true; this.blinkProg=0; }
+        if (this.blinking) { this.blinkProg+=dt*8; if(this.blinkProg>=1){this.blinking=false;this.blinkT=2+Math.random()*4;} }
+        const s=this.statusState, hx=this.homeX(W), hy=this.homeY(H);
+        if (s==='idle') {
+          if (Math.abs(this.wanderDX)<2) { this.waitT-=dt; if(this.waitT<=0){ this.wanderDX=(Math.random()-0.5)*(W*0.08); this.waitT=1.5+Math.random()*4; } }
+          this._cx = hx+this.wanderDX+Math.sin(this.swayP)*3;
+          this._cy = hy+Math.sin(t*2.8+this.swayP)*2; this.jumpY=0; this.shakeX=0;
         } else {
-          this.wanderDX *= 0.9;
-          this.waitT = 0;
-          this._cx = hx + this.wanderDX * 0.1;
-          this._cy = s === 'done' ? hy : hy + (s === 'running' ? Math.abs(Math.sin(t * 6)) * 2 : 0);
-          this.jumpY = s === 'done' ? Math.abs(Math.sin(t * 3.5)) * 14 : 0;
-          this.shakeX = s === 'error' ? (Math.random() - 0.5) * 5 : 0;
+          this.wanderDX*=0.9; this.waitT=0;
+          this._cx = hx+this.wanderDX*0.1;
+          this._cy = s==='done' ? hy : hy+(s==='running'?Math.abs(Math.sin(t*6))*2:0);
+          this.jumpY = s==='done' ? Math.abs(Math.sin(t*3.5))*14 : 0;
+          this.shakeX = s==='error' ? (Math.random()-0.5)*5 : 0;
         }
-        if (this.flashA > 0) this.flashA = Math.max(0, this.flashA - 0.012);
+        if (this.flashA>0) this.flashA=Math.max(0,this.flashA-0.012);
       }
       draw(ctx, t, W, H) {
-        const R = Math.max(28, W / 22);
-        const br = 1 + 0.03 * Math.sin(this.breathP);
-        const cx = (this._cx ?? this.homeX(W)) + this.shakeX;
-        const cy = (this._cy ?? this.homeY(H)) - this.jumpY;
-        const r = R * br;
+        const R=Math.max(28,W/22), br=1+0.03*Math.sin(this.breathP);
+        const cx=(this._cx??this.homeX(W))+this.shakeX, cy=(this._cy??this.homeY(H))-this.jumpY, r=R*br;
         ctx.save();
-        // shadow
-        ctx.beginPath();
-        ctx.ellipse(cx, cy + r * 0.85, r * 0.7, r * 0.16, 0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-        ctx.fill();
-        // body
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = this.bot.cssColor;
-        ctx.fill();
-        // highlight
-        const hl = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, 0, cx, cy, r);
-        hl.addColorStop(0, 'rgba(255,255,255,0.28)');
-        hl.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = hl;
-        ctx.fill();
-        // eyes
-        const eyeY = cy - r * 0.1, eyeR = r * 0.14, eyeSpx = r * 0.34;
-        const bs = this.blinking ? Math.max(0.04, Math.abs(Math.sin(this.blinkProg * Math.PI))) : 1;
-        [-1, 1].forEach(s => {
-          const ex = cx + s * eyeSpx;
-          ctx.beginPath();
-          ctx.ellipse(ex, eyeY, eyeR, eyeR * bs, 0, 0, Math.PI * 2);
-          ctx.fillStyle = '#fff';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.ellipse(ex + s * eyeR * 0.12, eyeY, eyeR * 0.5, eyeR * 0.5 * bs, 0, 0, Math.PI * 2);
-          ctx.fillStyle = '#1a1c24';
-          ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx,cy+r*0.85,r*0.7,r*0.16,0,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0.18)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle=this.bot.cssColor; ctx.fill();
+        const hl=ctx.createRadialGradient(cx-r*0.2,cy-r*0.25,0,cx,cy,r);
+        hl.addColorStop(0,'rgba(255,255,255,0.28)'); hl.addColorStop(1,'rgba(255,255,255,0)');
+        ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fillStyle=hl; ctx.fill();
+        const eyeY=cy-r*0.1, eyeR=r*0.14, eyeSpx=r*0.34;
+        const bs=this.blinking?Math.max(0.04,Math.abs(Math.sin(this.blinkProg*Math.PI))):1;
+        [-1,1].forEach(s=>{
+          const ex=cx+s*eyeSpx;
+          ctx.beginPath(); ctx.ellipse(ex,eyeY,eyeR,eyeR*bs,0,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
+          ctx.beginPath(); ctx.ellipse(ex+s*eyeR*0.12,eyeY,eyeR*0.5,eyeR*0.5*bs,0,0,Math.PI*2); ctx.fillStyle='#1a1c24'; ctx.fill();
         });
-        // mouth
-        const my = cy + r * 0.28;
-        ctx.lineWidth = r * 0.07;
-        ctx.lineCap = 'round';
-        const status = this.statusState;
-        if (status === 'done') {
-          ctx.beginPath();
-          ctx.arc(cx, my - r * 0.04, r * 0.22, 0.12, Math.PI - 0.12);
-          ctx.strokeStyle = '#1a1c24';
-          ctx.stroke();
-        } else if (status === 'error') {
-          ctx.beginPath();
-          ctx.arc(cx, my + r * 0.08, r * 0.22, Math.PI + 0.12, -0.12);
-          ctx.strokeStyle = '#1a1c24';
-          ctx.stroke();
-        } else {
-          ctx.beginPath();
-          ctx.moveTo(cx - r * 0.14, my);
-          ctx.lineTo(cx + r * 0.14, my);
-          ctx.strokeStyle = '#1a1c24';
-          ctx.stroke();
-        }
-        // belly screen
-        const bsW = r * 1.5, bsH = r * 0.72, bsX = cx - bsW / 2, bsY = cy + r * 0.32;
-        _rrect(ctx, bsX, bsY, bsW, bsH, r * 0.1);
-        ctx.fillStyle = 'rgba(4,8,15,0.88)';
-        ctx.fill();
-        ctx.strokeStyle = this.bot.cssColor + '70';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        // LED
-        const lR = bsH * 0.13, lX = bsX + lR * 2.2, lY = bsY + lR * 2.2;
-        const lc = { idle: '#1a2a3a', running: '#1166ff', done: '#00bb44', error: '#ff2233' }[status] || '#1a2a3a';
-        ctx.beginPath();
-        ctx.arc(lX, lY, lR, 0, Math.PI * 2);
-        ctx.fillStyle = lc;
-        ctx.fill();
-        if (status !== 'idle') {
-          ctx.beginPath();
-          ctx.arc(lX, lY, lR * 1.8, 0, Math.PI * 2);
-          ctx.fillStyle = lc + '35';
-          ctx.fill();
-        }
-        // CAGR text
-        ctx.textAlign = 'right';
-        ctx.font = `bold ${Math.max(7, bsH * 0.24)}px "Courier New",monospace`;
-        if (this.cagrText) {
-          ctx.fillStyle = this.cagrText.startsWith('-') ? '#ff3355' : '#00e676';
-          ctx.fillText(this.cagrText, bsX + bsW - lR, bsY + bsH * 0.38);
-        } else if (status === 'running') {
-          ctx.fillStyle = '#4499ff';
-          ctx.fillText('···', bsX + bsW - lR, bsY + bsH * 0.38);
-        }
-        // sparkline
-        if (this.equityValues.length > 1) {
-          _sparkline(ctx, this.equityValues, bsX + lR * 2, bsY + bsH * 0.46, bsW - lR * 4, bsH * 0.44, this.bot.cssColor);
-        }
-        // running glow ring
-        if (status === 'running') {
-          ctx.beginPath();
-          ctx.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
-          ctx.strokeStyle = this.bot.cssColor;
-          ctx.lineWidth = r * 0.07;
-          ctx.globalAlpha = 0.18 + 0.12 * Math.sin(t * 4);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-        // done sparkles
-        if (status === 'done' && this.flashA > 0) {
-          ctx.globalAlpha = this.flashA;
-          for (let i = 0; i < 6; i++) {
-            const a = (i / 6) * Math.PI * 2 + t * 1.5;
-            ctx.beginPath();
-            ctx.arc(cx + Math.cos(a) * r * 1.35, cy + Math.sin(a) * r * 1.35, r * 0.1, 0, Math.PI * 2);
-            ctx.fillStyle = this.bot.cssColor;
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
-        }
-        // name label
-        const lblY = bsY + bsH + r * 0.3;
-        ctx.textAlign = 'center';
-        ctx.font = `bold ${Math.max(8, r * 0.36)}px "Courier New",monospace`;
-        ctx.fillStyle = this.bot.cssColor;
-        ctx.fillText(this.bot.name, cx, lblY);
-        if (this.cagrText) {
-          ctx.font = `${Math.max(7, r * 0.27)}px "Courier New",monospace`;
-          ctx.fillStyle = this.cagrText.startsWith('-') ? '#ff3355' : '#00e676';
-          ctx.fillText(this.cagrText + ' CAGR', cx, lblY + r * 0.36);
-        } else if (status === 'running') {
-          ctx.font = `${Math.max(7, r * 0.27)}px "Courier New",monospace`;
-          ctx.fillStyle = '#4499ff';
-          ctx.fillText('ANALYZING', cx, lblY + r * 0.36);
-        }
-        // zoom highlight
-        if (_zoomedBot === this.id) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, r * 1.25, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([4, 4]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
+        const my=cy+r*0.28; ctx.lineWidth=r*0.07; ctx.lineCap='round';
+        const status=this.statusState;
+        if(status==='done'){ctx.beginPath();ctx.arc(cx,my-r*0.04,r*0.22,0.12,Math.PI-0.12);ctx.strokeStyle='#1a1c24';ctx.stroke();}
+        else if(status==='error'){ctx.beginPath();ctx.arc(cx,my+r*0.08,r*0.22,Math.PI+0.12,-0.12);ctx.strokeStyle='#1a1c24';ctx.stroke();}
+        else{ctx.beginPath();ctx.moveTo(cx-r*0.14,my);ctx.lineTo(cx+r*0.14,my);ctx.strokeStyle='#1a1c24';ctx.stroke();}
+        const bsW=r*1.5, bsH=r*0.72, bsX=cx-bsW/2, bsY=cy+r*0.32;
+        _rrect(ctx,bsX,bsY,bsW,bsH,r*0.1);
+        ctx.fillStyle='rgba(4,8,15,0.88)'; ctx.fill();
+        ctx.strokeStyle=this.bot.cssColor+'70'; ctx.lineWidth=1; ctx.stroke();
+        const lR=bsH*0.13, lX=bsX+lR*2.2, lY=bsY+lR*2.2;
+        const lc={idle:'#1a2a3a',running:'#1166ff',done:'#00bb44',error:'#ff2233'}[status]||'#1a2a3a';
+        ctx.beginPath(); ctx.arc(lX,lY,lR,0,Math.PI*2); ctx.fillStyle=lc; ctx.fill();
+        if(status!=='idle'){ctx.beginPath();ctx.arc(lX,lY,lR*1.8,0,Math.PI*2);ctx.fillStyle=lc+'35';ctx.fill();}
+        ctx.textAlign='right'; ctx.font=`bold ${Math.max(7,bsH*0.24)}px "Courier New",monospace`;
+        if(this.cagrText){ctx.fillStyle=this.cagrText.startsWith('-')?'#ff3355':'#00e676';ctx.fillText(this.cagrText,bsX+bsW-lR,bsY+bsH*0.38);}
+        else if(status==='running'){ctx.fillStyle='#4499ff';ctx.fillText('···',bsX+bsW-lR,bsY+bsH*0.38);}
+        if(this.equityValues.length>1){_sparkline(ctx,this.equityValues,bsX+lR*2,bsY+bsH*0.46,bsW-lR*4,bsH*0.44,this.bot.cssColor);}
+        if(status==='running'){ctx.beginPath();ctx.arc(cx,cy,r*1.15,0,Math.PI*2);ctx.strokeStyle=this.bot.cssColor;ctx.lineWidth=r*0.07;ctx.globalAlpha=0.18+0.12*Math.sin(t*4);ctx.stroke();ctx.globalAlpha=1;}
+        if(status==='done'&&this.flashA>0){ctx.globalAlpha=this.flashA;for(let i=0;i<6;i++){const a=(i/6)*Math.PI*2+t*1.5;ctx.beginPath();ctx.arc(cx+Math.cos(a)*r*1.35,cy+Math.sin(a)*r*1.35,r*0.1,0,Math.PI*2);ctx.fillStyle=this.bot.cssColor;ctx.fill();}ctx.globalAlpha=1;}
+        const lblY=bsY+bsH+r*0.3;
+        ctx.textAlign='center'; ctx.font=`bold ${Math.max(8,r*0.36)}px "Courier New",monospace`; ctx.fillStyle=this.bot.cssColor; ctx.fillText(this.bot.name,cx,lblY);
+        if(this.cagrText){ctx.font=`${Math.max(7,r*0.27)}px "Courier New",monospace`;ctx.fillStyle=this.cagrText.startsWith('-')?'#ff3355':'#00e676';ctx.fillText(this.cagrText+' CAGR',cx,lblY+r*0.36);}
+        else if(status==='running'){ctx.font=`${Math.max(7,r*0.27)}px "Courier New",monospace`;ctx.fillStyle='#4499ff';ctx.fillText('ANALYZING',cx,lblY+r*0.36);}
+        if(_zoomedBot===this.id){ctx.beginPath();ctx.arc(cx,cy,r*1.25,0,Math.PI*2);ctx.strokeStyle='rgba(255,255,255,0.35)';ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.stroke();ctx.setLineDash([]);}
         ctx.restore();
-        this.lastBounds = { x: cx - r, y: cy - r, w: r * 2, h: r * 2 + bsH + r * 0.7 };
+        this.lastBounds = {x:cx-r,y:cy-r,w:r*2,h:r*2+bsH+r*0.7};
       }
       hitTest(cx, cy) {
         const b = this.lastBounds;
+        if (!b) return false;
+        // Validate bounds within canvas
+        if (b.x + b.w < 0 || b.y + b.h < 0 || b.x > canvas.width || b.y > canvas.height) return false;
         return cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h;
       }
     }
 
-    // ---------- Kitchen bot positions ----------
-    const kitchenWays = [
-      { x: 0.15, y: 0.35 },
-      { x: 0.35, y: 0.30 },
-      { x: 0.55, y: 0.50 },
-      { x: 0.25, y: 0.65 },
-      { x: 0.70, y: 0.65 },
-      { x: 0.50, y: 0.18 }
-    ];
-
-    const botsCharMap = new Map();
-    function initBotCharacters() {
-      BOTS.forEach((bot, i) => {
-        const wp = kitchenWays[i % kitchenWays.length];
-        const char = new BotCharacter(bot.id, bot, wp.x, wp.y);
-        botsCharMap.set(bot.id, char);
-      });
-    }
-
-    let _zoomedBot = null;
-    function zoomTo(id) {
-      _zoomedBot = id;
-      document.getElementById('btn-back').style.display = 'block';
-    }
-    function zoomOut() {
-      _zoomedBot = null;
-      document.getElementById('btn-back').style.display = 'none';
-    }
-
-    // Animation loop
-    let lastTime = performance.now();
-    function animateScene() {
-      const now = performance.now();
-      const dt = Math.min(0.1, (now - lastTime) / 1000);
-      lastTime = now;
-      const W = canvas.width, H = canvas.height;
-      // Clear
-      ctx2d.clearRect(0, 0, W, H);
-      // Draw detailed kitchen background
-      drawKitchen(W, H, now / 1000);
-      // Update and draw bots on top
-      botsCharMap.forEach((char, id) => {
-        char.statusState = STATUS[id] || 'idle';
-        char.update(dt, now / 1000, W, H);
-        char.draw(ctx2d, now / 1000, W, H);
-      });
-      requestAnimationFrame(animateScene);
-    }
-    animateScene();
-
-    // ========== GLOBAL STATE ==========
+    // ---------- Global state ----------
     const BOTS = [
-      { id: 'scout', name: 'Scout', cssColor: '#4ade80', source: 'yahoo' },
-      { id: 'trend', name: 'Trend', cssColor: '#f97316', source: 'alpha' },
-      { id: 'meanrev', name: 'MeanRev', cssColor: '#a78bfa', source: 'eodhd' }
+      { id: 'bot1', name: 'Bot 1', cssColor: '#4ade80', source: 'yahoo' },
+      { id: 'bot2', name: 'Bot 2', cssColor: '#f97316', source: 'alpha' },
+      { id: 'bot3', name: 'Bot 3', cssColor: '#a78bfa', source: 'eodhd' },
+      { id: 'bot4', name: 'Bot 4', cssColor: '#facc15', source: 'yahoo' },
+      { id: 'bot5', name: 'Bot 5', cssColor: '#38bdf8', source: 'alpha' },
+      { id: 'bot6', name: 'Bot 6', cssColor: '#fb7185', source: 'eodhd' }
     ];
+    const SCOUT_BOT = { id: 'scout', name: 'SCOUT', cssColor: '#ffcc00' };
     const ST = { balance: 10000, trades: [], selectedBot: null };
-    const STATUS = { scout: 'idle', trend: 'idle', meanrev: 'idle' };
+    const STATUS = Object.fromEntries(BOTS.map(b=>[b.id,'idle']));
+    STATUS.scout = 'idle';
     const SOURCES = ['yahoo', 'alpha', 'eodhd'];
-    const store = { marketData: {}, research: {} };
+    const store = { marketData: {}, research: {}, getBot(id) { return this[id] || {}; } };
+    const BOT_POS = {
+      bot1:{rx:0.26,ry:0.63}, bot2:{rx:0.50,ry:0.63}, bot3:{rx:0.74,ry:0.63},
+      bot4:{rx:0.32,ry:0.76}, bot5:{rx:0.50,ry:0.76}, bot6:{rx:0.68,ry:0.76},
+    };
+    const chars = {};
+    const scoutChar = new BotCharacter('scout', SCOUT_BOT, 0.09, 0.76);
 
-    // ========== TOAST, LOG, BADGE, MONEY RAIN ==========
+    // ---------- Centralized bot data update ----------
+    function updateBotFromStatus(id, statusObj) {
+      const ch = chars[id] || (id === 'scout' ? scoutChar : null);
+      if (!ch) return;
+      if (statusObj.equity?.values?.length) {
+        const v = statusObj.equity.values;
+        const step = Math.max(1, Math.floor(v.length / 20));
+        ch.equityValues = v.filter((_, i) => i % step === 0);
+      }
+      if (statusObj.status === 'done' && statusObj.metrics?.pnl_pct != null) {
+        ch.cagrText = (statusObj.metrics.pnl_pct >= 0 ? '+' : '') + (statusObj.metrics.pnl_pct * 100).toFixed(1) + '%';
+      } else if (statusObj.status === 'idle') {
+        ch.cagrText = '';
+      } else if (statusObj.status === 'error') {
+        ch.cagrText = 'ERR';
+      }
+      if (statusObj.status) {
+        ch.statusState = statusObj.status;
+        STATUS[id] = statusObj.status;
+      }
+    }
+
+    // ---------- Connection status helper ----------
+    function setConnectionStatus(online) {
+      const el = document.getElementById('connection-status');
+      if (!el) return;
+      if (online) {
+        el.textContent = '●';
+        el.style.color = '#4ade80';
+      } else {
+        el.textContent = '○';
+        el.style.color = '#f87171';
+      }
+    }
+
+    // ---------- Kept functions ----------
     function toast(msg) {
       const el = document.getElementById('toast');
       el.textContent = msg;
@@ -576,20 +405,24 @@
       setTimeout(() => el.classList.remove('show'), 2000);
     }
     function setLog(msg) {
-      document.getElementById('logbar').textContent = 'Log: ' + msg;
+      document.getElementById('logbar').childNodes[0].textContent = 'Log: ' + msg + ' ';
     }
     function updateBadge(botId, status) {
       STATUS[botId] = status;
-      if (botsCharMap.has(botId)) botsCharMap.get(botId).statusState = status;
+      if (chars[botId]) chars[botId].statusState = status;
       updateSidebar();
     }
     function moneyRain() {
       const rain = document.getElementById('rain');
-      const emojis = ['&#x1F4B5;','&#x1F4B8;','&#x1F4B0;','&#x1FA99;'];
-      for (let i=0; i<30; i++) {
+      const emojis = ['\u{1F4B5}','\u{1F4B8}','\u{1F4B0}','\u{1FA99}'];
+      const maxDrops = 20;
+      // Remove excess drops if needed
+      if (rain.childElementCount >= maxDrops) return;
+      const count = Math.min(30, maxDrops - rain.childElementCount);
+      for (let i=0; i<count; i++) {
         const drop = document.createElement('div');
         drop.className = 'raindrop';
-        drop.innerHTML = emojis[Math.floor(Math.random()*emojis.length)];
+        drop.textContent = emojis[Math.floor(Math.random()*emojis.length)];
         drop.style.left = Math.random()*100 + '%';
         drop.style.animationDuration = (Math.random()*2 + 1.5) + 's';
         drop.style.animationDelay = Math.random()*0.5 + 's';
@@ -597,8 +430,6 @@
         drop.addEventListener('animationend', () => drop.remove());
       }
     }
-
-    // ========== MARKET & RESEARCH ==========
     async function fetchMarket() {
       return { spy: 450.25, qqq: 380.10, change: '+1.2%' };
     }
@@ -620,8 +451,6 @@
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
     }
-
-    // ========== RESEARCH DRAWER ==========
     function openResearch(source) {
       document.getElementById('researchDrawer').classList.add('open');
       const content = document.getElementById('drawerContent');
@@ -633,14 +462,11 @@
     function closeResearch() {
       document.getElementById('researchDrawer').classList.remove('open');
     }
-
     function runScoutBacktest() {
       updateBadge('scout', 'backtesting');
       setTimeout(() => { updateBadge('scout', 'idle'); toast('Scout backtest complete'); }, 3000);
     }
     function renderScoutBacktest() {}
-
-    // ========== ASSIGN STRIP ==========
     let currentStrip = null;
     function toggleStrip(botId) {
       if (currentStrip === botId) {
@@ -678,8 +504,6 @@
         strip.appendChild(chip);
       });
     }
-
-    // ========== SIDEBAR ==========
     function buildSidebarRows() {
       const container = document.getElementById('sidebarRows');
       container.innerHTML = '';
@@ -707,8 +531,6 @@
       document.getElementById('sidebar').classList.toggle('open');
       document.body.classList.toggle('sidebar-open');
     }
-
-    // ========== DETAIL PANEL ==========
     function openDetail(botId) {
       ST.selectedBot = botId;
       document.getElementById('detailModal').style.display = 'block';
@@ -742,16 +564,14 @@
       ctx.lineTo(380,100);
       ctx.stroke();
     }
-
-    // ========== RUN BOT / RUN ALL ==========
     function runBot(id) {
       if (!STATUS[id] || STATUS[id] !== 'idle') return;
       updateBadge(id, 'running');
       setLog(`Bot ${id} started`);
-      const char = botsCharMap.get(id);
+      const char = chars[id];
       if (char) {
-        char.rx = Math.min(0.85, Math.max(0.1, char.rx + (Math.random() - 0.5) * 0.12));
-        char.ry = Math.min(0.8, Math.max(0.2, char.ry + (Math.random() - 0.5) * 0.1));
+        char.rx = Math.min(0.85, Math.max(0.1, char.rx + (Math.random()-0.5)*0.12));
+        char.ry = Math.min(0.8, Math.max(0.2, char.ry + (Math.random()-0.5)*0.1));
       }
       setTimeout(() => {
         updateBadge(id, 'idle');
@@ -763,52 +583,66 @@
     function runAll() {
       BOTS.forEach(bot => runBot(bot.id));
     }
-
-    // ========== d-reset handler ==========
     function resetData() {
       ST.balance = 10000;
       ST.trades = [];
-      STATUS.scout = STATUS.trend = STATUS.meanrev = 'idle';
-      botsCharMap.forEach(c => c.statusState = 'idle');
+      BOTS.forEach(b => STATUS[b.id] = 'idle');
+      Object.values(chars).forEach(c => c.statusState = 'idle');
       updateSidebar();
       toast('Data reset');
     }
 
-    // ========== EVENT BINDINGS ==========
-    document.getElementById('toggleSidebarBtn').addEventListener('click', toggleSidebar);
-    document.getElementById('closeResearchBtn').addEventListener('click', closeResearch);
-    document.getElementById('closeDetailBtn').addEventListener('click', closeDetail);
-    document.getElementById('mobSidebarBtn')?.addEventListener('click', toggleSidebar);
-    document.getElementById('mobRunAllBtn')?.addEventListener('click', runAll);
+    // ---------- Polling with improved error handling ----------
+    async function pollStatus() {
+      try {
+        const r = await fetch('/api/status');
+        if (!r.ok) throw new Error('Status not ok');
+        const all = await r.json();
+        Object.entries(all).forEach(([id, st]) => updateBotFromStatus(id, st));
+        setConnectionStatus(true);
+      } catch (_) {
+        setConnectionStatus(false);
+      }
+    }
 
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        closeDetail();
-        closeResearch();
-        zoomOut();
+    // ---------- Interaction (touch friendly) ----------
+    function handlePick(cx, cy) {
+      for (const [id, ch] of Object.entries(chars)) {
+        if (ch.hitTest(cx, cy)) { zoomTo(id); openDetail(id); return; }
       }
-      if (e.ctrlKey && e.key === 's') {
-        e.preventDefault();
-        toggleSidebar();
-      }
-      if (e.ctrlKey && e.key === 'r') {
-        e.preventDefault();
-        runAll();
-      }
+      if (scoutChar.hitTest(cx, cy)) { openResearch(); }
+    }
+    canvas.addEventListener('click', e => handlePick(e.clientX, e.clientY));
+    canvas.addEventListener('touchend', e => {
+      // No time threshold needed because touch-action prevents double-tap zoom
+      const t = e.changedTouches?.[0];
+      if (t) handlePick(t.clientX, t.clientY);
+    }, { passive: true });
+    canvas.addEventListener('mousemove', e => {
+      const hit = [...Object.values(chars), scoutChar].some(c => c.hitTest(e.clientX, e.clientY));
+      canvas.classList.toggle('hovering', hit);
     });
 
-    document.addEventListener('dblclick', (e) => {
-      if (e.target === document.body || e.target === canvas) {
-        resetData();
-      }
-    });
+    let _zoomedBot = null;
+    function zoomTo(id) { _zoomedBot = id; document.getElementById('btn-back').style.display = 'block'; }
+    function zoomOut() { _zoomedBot = null; document.getElementById('btn-back').style.display = 'none'; }
 
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/static/sw.js').then(reg => {
-          console.log('SW registered:', reg.scope);
-        }).catch(err => console.error('SW registration failed:', err));
-      });
+    // ---------- Animation loop (uses pre-rendered background) ----------
+    let _lastTs = 0;
+    function animate(ts) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((ts - _lastTs) / 1000, 0.1); _lastTs = ts;
+      const t = ts / 1000, W = canvas.width, H = canvas.height;
+      Object.values(chars).forEach(c => c.update(dt, t, W, H));
+      scoutChar.update(dt, t, W, H);
+      ctx2d.clearRect(0, 0, W, H);
+      // Draw pre-rendered kitchen background
+      if (bgCanvas.width > 0) ctx2d.drawImage(bgCanvas, 0, 0);
+      // Draw bots in order
+      ['bot1','bot2','bot3'].forEach(id => chars[id]?.draw(ctx2d, t, W, H));
+      ['bot4','bot5','bot6'].forEach(id => chars[id]?.draw(ctx2d, t, W, H));
+      scoutChar.draw(ctx2d, t, W, H);
+      if (!_firstFrameDone) hideLoading();
     }
 
     let _firstFrameDone = false;
@@ -817,18 +651,60 @@
       if (loader) loader.style.display = 'none';
       _firstFrameDone = true;
     }
-    setTimeout(() => {
-      hideLoading();
-      fetchMarket().then(renderMarket);
-      fetchResearch('yahoo').then(renderResearch);
+
+    // ---------- Initialization ----------
+    function init() {
+      resizeCanvas(); // also draws kitchen background
+      BOTS.forEach((bot, i) => {
+        const p = BOT_POS[bot.id] || {rx:0.5,ry:0.65};
+        chars[bot.id] = new BotCharacter(bot.id, bot, p.rx, p.ry);
+      });
       buildSidebarRows();
       updateSidebar();
-      initBotCharacters();
-    }, 100);
+      const badgesEl = document.getElementById('badges');
+      badgesEl.innerHTML = '';
+      BOTS.forEach(bot => {
+        const d = document.createElement('div');
+        d.className = 'bdg'; d.id = `bdg-${bot.id}`; d.dataset.id = bot.id;
+        d.title = bot.name; d.style.background = bot.cssColor;
+        d.setAttribute('aria-label', bot.name + ' status indicator');
+        badgesEl.appendChild(d);
+      });
+      fetchMarket().then(renderMarket);
+      fetchResearch('yahoo').then(renderResearch);
+      pollStatus();
+      setInterval(fetchMarket, 5*60*1000);
+      setInterval(fetchResearch, 60*60*1000);
+      setInterval(pollStatus, 3000);
+      requestAnimationFrame(animate);
+    }
+
+    document.addEventListener('DOMContentLoaded', init);
+    window.addEventListener('resize', resizeCanvas);
+
+    // ========== EVENT BINDINGS ==========
+    document.getElementById('toggleSidebarBtn').addEventListener('click', toggleSidebar);
+    document.getElementById('closeResearchBtn').addEventListener('click', closeResearch);
+    document.getElementById('closeDetailBtn').addEventListener('click', closeDetail);
+    document.getElementById('mobSidebarBtn')?.addEventListener('click', toggleSidebar);
+    document.getElementById('mobRunAllBtn')?.addEventListener('click', runAll);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { closeDetail(); closeResearch(); zoomOut(); }
+      if (e.ctrlKey && e.key === 's') { e.preventDefault(); toggleSidebar(); }
+      if (e.ctrlKey && e.key === 'r') { e.preventDefault(); runAll(); }
+    });
+    document.addEventListener('dblclick', (e) => {
+      if (e.target === document.body || e.target === canvas) resetData();
+    });
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/sw.js').then(reg => console.log('SW registered:', reg.scope))
+          .catch(err => console.error('SW registration failed:', err));
+      });
+    }
 
     let openBot = null;
     let eqChart = document.getElementById('eqChart');
-    let lastTouch = 0;
   </script>
 
   <div id="assignStrip" style="display:none; position:fixed; bottom:100px; left:16px; background:rgba(30,41,59,0.95); padding:12px; border-radius:12px; z-index:150; gap:8px; flex-wrap:wrap;"></div>
