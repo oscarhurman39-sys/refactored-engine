@@ -12,6 +12,7 @@ from .splitter import train_test_split, WalkForwardSplitter
 from .engine import Backtest, BacktestResult
 from .gate import honesty_gate, print_gate_report, GateReport, expected_max_sharpe
 from .status import StatusStore, STATUS_IDLE, STATUS_RUNNING, STATUS_DONE, STATUS_ERROR
+from .feeds import DataFeed, ReplayFeed, EToroFeed, T212Feed, get_feed
 
 __all__ = [
     "load_ohlcv",
@@ -42,4 +43,9 @@ __all__ = [
     "STATUS_RUNNING",
     "STATUS_DONE",
     "STATUS_ERROR",
+    "DataFeed",
+    "ReplayFeed",
+    "EToroFeed",
+    "T212Feed",
+    "get_feed",
 ]
