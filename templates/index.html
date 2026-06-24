@@ -488,11 +488,35 @@
 
   // Nav nodes: named positions agents walk between
   const NAV_NODES = {
-    desk_bot1:  [-3, 0, -1.2], desk_bot2: [0, 0, -1.2], desk_bot3: [3, 0, -1.2],
-    desk_bot4:  [-3, 0,  2.3], desk_bot5: [0, 0,  2.3], desk_bot6: [3, 0,  2.3],
-    whiteboard: [-1,  0, -3.6], kanban:    [1.8, 0, -3.6],
-    vault:      [-3.8,0, -3.6], lounge:    [3.6, 0,  3.8],
-    security:   [4.2, 0,  0  ], hub:       [0,   0,  0  ]
+    // Home desks
+    desk_bot1:   [-3,   0, -1.2], desk_bot2:  [0,   0, -1.2], desk_bot3:  [3,   0, -1.2],
+    desk_bot4:   [-3,   0,  2.3], desk_bot5:  [0,   0,  2.3], desk_bot6:  [3,   0,  2.3],
+    // Work stations
+    whiteboard:  [-1,   0, -3.6], kanban:     [1.8, 0, -3.6],
+    vault:       [-3.8, 0, -3.6], lounge:     [3.6, 0,  3.8],
+    security:    [4.2,  0,  0  ], hub:        [0,   0,  0  ],
+    // Corridor waypoints — keep agents in safe aisles, clear of desk corners
+    corridor_nw: [-2,   0, -2.4],  // NW aisle  (vault / whiteboard approach)
+    corridor_nc: [ 0,   0, -2.4],  // North centre
+    corridor_ne: [ 2,   0, -2.4],  // NE aisle  (kanban approach)
+    corridor_sw: [-2,   0,  1.0],  // SW aisle  (bot4 exit)
+    corridor_sc: [ 0,   0,  1.0],  // South centre (bot5 exit)
+    corridor_se: [ 3,   0,  2.8],  // SE toward lounge
+  };
+  // Explicit waypoint sequences — each agent L-routes through clear aisles
+  const ROUTES = {
+    'bot1→whiteboard': ['corridor_nw', 'whiteboard'],
+    'bot1→home':       ['corridor_nw', 'desk_bot1'],
+    'bot2→kanban':     ['corridor_nc', 'kanban'],
+    'bot2→home':       ['corridor_nc', 'desk_bot2'],
+    'bot3→kanban':     ['corridor_ne', 'kanban'],
+    'bot3→home':       ['corridor_ne', 'desk_bot3'],
+    'bot4→vault':      ['corridor_sw', 'corridor_nw', 'vault'],
+    'bot4→home':       ['corridor_nw', 'corridor_sw', 'desk_bot4'],
+    'bot5→whiteboard': ['corridor_sc', 'corridor_nc', 'whiteboard'],
+    'bot5→home':       ['corridor_nc', 'corridor_sc', 'desk_bot5'],
+    'bot6→lounge':     ['corridor_se', 'lounge'],
+    'bot6→home':       ['corridor_se', 'desk_bot6'],
   };
   const RUNNING_DEST = {
     bot1: 'whiteboard', bot2: 'kanban', bot3: 'kanban',
@@ -520,32 +544,42 @@
       const home = NAV_NODES['desk_' + id];
       this.pos = new THREE.Vector3(...home);
       this.target = this.pos.clone();
+      this._queue = [];          // waypoint node-name queue
       this.breathPhase = Object.keys(BOT_COLORS).indexOf(id) * 0.72;
       this.walkPhase = 0;
       this.meshes = null;
       this._prevStatus = null;
     }
 
-    setTarget(nodeName) {
-      const n = NAV_NODES[nodeName];
-      if (n) this.target.set(n[0], n[1], n[2]);
+    // Pop the next waypoint off the queue and set it as the active target
+    _nextWaypoint() {
+      if (this._queue.length > 0) {
+        const key = this._queue.shift();
+        const n = NAV_NODES[key];
+        if (n) this.target.set(n[0], n[1], n[2]);
+      }
+    }
+
+    // Load a route from the ROUTES table and begin walking it
+    _startRoute(status) {
+      const dest = RUNNING_DEST[this.id] || 'hub';
+      const key  = status === 'running' ? `${this.id}→${dest}` : `${this.id}→home`;
+      this._queue = [...(ROUTES[key] || [status === 'running' ? dest : 'desk_' + this.id])];
+      this._nextWaypoint();
     }
 
     update(dt, t, status) {
       if (status !== this._prevStatus) {
-        if (status === 'running') {
-          this.setTarget(RUNNING_DEST[this.id] || 'hub');
-        } else {
-          this.setTarget('desk_' + this.id);
-        }
+        this._startRoute(status);
         this._prevStatus = status;
       }
       const m = this.meshes;
       if (!m) return;
 
       const dist = this.pos.distanceTo(this.target);
+
       if (dist > 0.08) {
-        // WALKING: slerp rotation + lerp position + bounce
+        // ── WALKING: slerp rotation + lerp position + sine bounce ──────────
         this.state = 'WALKING';
         const dir = new THREE.Vector3().subVectors(this.target, this.pos);
         dir.y = 0;
@@ -563,8 +597,13 @@
         m.body.position.y = bounce;
         m.head.position.y = m.headBaseY + bounce;
         m.body.scale.set(1, 1, 1);
+
+      } else if (this._queue.length > 0) {
+        // ── WAYPOINT REACHED: advance to next leg ───────────────────────────
+        this._nextWaypoint();
+
       } else {
-        // IDLE or INTERACTING: squash-and-stretch breathing
+        // ── IDLE / INTERACTING: squash-and-stretch breathing ────────────────
         this.state = status === 'running' ? 'INTERACTING' : 'IDLE';
         const breath = Math.sin(t * 1.8 + this.breathPhase);
         m.body.position.y = 0;
@@ -572,12 +611,12 @@
         m.head.position.y = m.headBaseY + breath * 0.01;
       }
 
-      // Ring color by status
+      // Ring colour by status
       const rc = { idle:0x9ca3af, running:0x3b82f6, done:0x22c55e, error:0xef4444 }[status] || 0x9ca3af;
       m.ring.material.color.setHex(rc);
       m.ring.material.emissive.setHex(rc);
       m.ring.material.emissiveIntensity = status === 'idle' ? 0.2 : 0.5 + Math.sin(t * 4) * 0.15;
-      m.body.material.emissiveIntensity = status === 'running' ? 0.22 + Math.sin(t * 3) * 0.04 : 0.06;
+      m.body.material.emissiveIntensity  = status === 'running' ? 0.22 + Math.sin(t * 3) * 0.04 : 0.06;
 
       const sc = selectedBot === this.id ? 1 + 0.015 * Math.sin(t * 3) : 1;
       m.group.scale.setScalar(sc);
