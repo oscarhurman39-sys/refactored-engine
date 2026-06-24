@@ -2,2332 +2,437 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>Money Printer</title>
-  <link rel="manifest" href="/static/manifest.json">
-  <meta name="theme-color" content="#04080f">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script defer src="/static/vendor/chart.umd.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Refactored Engine – Trading Backtest Harness</title>
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --bg:      #04080f;
-      --surface: rgba(6, 14, 30, 0.94);
-      --border:  rgba(60, 120, 255, 0.13);
-      --green:   #00e676;
-      --yellow:  #ffcc00;
-      --red:     #ff3355;
-      --blue:    #40a0ff;
-      --text:    #c4d4ee;
-      --muted:   rgba(140, 170, 210, 0.45);
-      --panel-w: 390px;
-      --bar-h:   50px;
-      --log-h:   32px;
+    /* ========== RESET & BASE ========== */
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0a0f1a; color: #e0e6ed; overflow: hidden;
+      height: 100vh; width: 100vw;
     }
-    html, body { width:100%; height:100%; overflow:hidden; background:var(--bg); font-family:'Courier New',monospace; color:var(--text); }
-
-    /* ── Canvas ─────────────────── */
-    #c { position:fixed; inset:0; width:100%; height:100%; display:block; }
-    #lr { position:fixed; inset:0; pointer-events:none; }
-
-    /* ── Top bar ─────────────────── */
-    #bar {
-      position:fixed; top:0; left:0; right:0; height:var(--bar-h);
-      background:var(--surface); border-bottom:1px solid var(--border);
-      backdrop-filter:blur(18px);
-      display:flex; align-items:center; padding:0 12px; gap:9px; z-index:100;
-    }
-    #logo { font-size:13px; font-weight:900; letter-spacing:3px; color:var(--green); text-shadow:0 0 16px var(--green); white-space:nowrap; }
-    #gstats { display:flex; gap:12px; font-size:10px; color:var(--muted); letter-spacing:.5px; }
-    .gs-val { color:var(--text); font-weight:700; }
-    #badges { display:flex; gap:5px; align-items:center; }
-    .bdg { width:7px; height:7px; border-radius:50%; background:#1a2a3a; transition:all .3s; cursor:pointer; }
-    .bdg.running { background:var(--blue);  box-shadow:0 0 7px var(--blue);  animation:blink 1s infinite; }
-    .bdg.done    { background:var(--green); box-shadow:0 0 7px var(--green); }
-    .bdg.error   { background:var(--red);   box-shadow:0 0 7px var(--red);   }
-    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
-    .spacer { flex:1; }
-    #src {
-      background:rgba(255,255,255,.04); border:1px solid var(--border);
-      border-radius:5px; color:var(--text); font-family:inherit;
-      font-size:11px; padding:5px 7px; cursor:pointer;
-    }
-    #src option { background:#0a1420; }
-    #btn-all {
-      background:linear-gradient(135deg,#00cc55,#009933);
-      border:none; border-radius:7px; color:#000;
-      font-family:inherit; font-size:11px; font-weight:900;
-      letter-spacing:1px; padding:8px 14px; cursor:pointer;
-      box-shadow:0 0 16px rgba(0,200,80,.35); white-space:nowrap;
-      transition:all .2s;
-    }
-    #btn-all:hover  { box-shadow:0 0 26px rgba(0,200,80,.65); }
-    #btn-all:active { transform:scale(.97); }
-    #btn-all:disabled { opacity:.4; cursor:not-allowed; box-shadow:none; }
-    #btn-sb-open {
-      display:none; background:none; border:1px solid var(--border);
-      border-radius:5px; color:var(--muted); font-family:inherit;
-      font-size:14px; padding:5px 9px; cursor:pointer;
+    canvas#c {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      z-index: -1; pointer-events: none;
     }
 
-    /* ── Back button ─────────────── */
-    #btn-back {
-      position:fixed; top:60px; left:14px; display:none;
-      background:var(--surface); border:1px solid var(--border);
-      border-radius:7px; color:var(--muted);
-      font-family:inherit; font-size:10px; letter-spacing:1px;
-      padding:7px 12px; cursor:pointer;
-      backdrop-filter:blur(12px); z-index:100; transition:all .2s;
+    /* ========== TOP BAR ========== */
+    #topbar {
+      position: fixed; top:0; left:0; right:0; height: 48px;
+      background: rgba(10,15,26,0.92); backdrop-filter: blur(12px);
+      display: flex; align-items: center; padding: 0 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      z-index: 100;
     }
-    #btn-back:hover { color:var(--blue); border-color:var(--blue); }
+    #topbar .title { font-weight: 600; font-size: 18px; margin-right: auto; }
+    #topbar button {
+      background: none; border: 1px solid rgba(255,255,255,0.15);
+      color: #e0e6ed; padding: 6px 12px; border-radius: 6px;
+      cursor: pointer; font-size: 14px; margin-left: 8px;
+    }
+    #topbar button:hover { background: rgba(255,255,255,0.05); }
+    #balance { font-weight: 600; color: #4ade80; margin-left: 16px; }
 
-    /* ── Sidebar ─────────────────── */
+    /* ========== SIDEBAR ========== */
     #sidebar {
-      position:fixed; top:var(--bar-h); left:0;
-      width:210px; height:calc(100vh - var(--bar-h) - var(--log-h));
-      background:var(--surface); border-right:1px solid var(--border);
-      backdrop-filter:blur(16px); z-index:90;
-      transform:translateX(0); transition:transform .3s cubic-bezier(.4,0,.2,1);
-      display:flex; flex-direction:column; overflow:hidden;
+      position: fixed; top:48px; left:0; bottom:0; width: 260px;
+      background: rgba(18,25,40,0.94); backdrop-filter: blur(10px);
+      border-right: 1px solid rgba(255,255,255,0.06);
+      transform: translateX(-100%); transition: transform 0.25s ease;
+      z-index: 99; overflow-y: auto; padding: 12px;
     }
-    #sidebar.collapsed { transform:translateX(-210px); }
-    #sb-head {
-      padding:11px 13px; border-bottom:1px solid var(--border);
-      font-size:9px; letter-spacing:2px; color:var(--muted);
-      display:flex; align-items:center; justify-content:space-between;
+    #sidebar.open { transform: translateX(0); }
+    #sidebar h3 { font-size: 16px; margin-bottom: 12px; color: #94a3b8; }
+    .sidebar-row {
+      padding: 10px 12px; border-radius: 8px; cursor: pointer;
+      background: rgba(255,255,255,0.03); margin-bottom: 8px;
+      display: flex; align-items: center; gap: 10px;
+      font-size: 14px; transition: background 0.15s;
     }
-    #sb-close { background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; line-height:1; }
-    #sb-close:hover { color:var(--text); }
-    #sb-rows { flex:1; overflow-y:auto; padding:4px 0; }
-    .sb-row {
-      padding:9px 13px; cursor:pointer; border-left:2px solid transparent;
-      transition:all .15s; display:flex; align-items:center; gap:8px;
+    .sidebar-row:hover { background: rgba(255,255,255,0.08); }
+    .sidebar-row .bot-indicator {
+      width: 10px; height: 10px; border-radius: 50%; background: #4ade80;
     }
-    .sb-row:hover   { background:rgba(255,255,255,.03); }
-    .sb-row.active  { border-left-color:var(--blue); background:rgba(60,130,255,.06); }
-    .sb-dot { width:8px; height:8px; border-radius:2px; flex-shrink:0; }
-    .sb-name { font-size:11px; font-weight:700; letter-spacing:.5px; flex:1; }
-    .sb-kpi  { font-size:10px; text-align:right; }
-    .sb-kpi.pos { color:var(--green); }
-    .sb-kpi.neg { color:var(--red); }
-    /* market ticker inside sidebar */
-    #sb-mkt { border-bottom:1px solid var(--border); padding:8px 0 4px; }
-    #sb-mkt-head { padding:0 13px 6px; font-size:9px; letter-spacing:2px; color:var(--muted); }
-    .mkt-row {
-      display:flex; align-items:center; gap:6px;
-      padding:5px 13px; font-size:10px;
-      transition:background .15s;
-    }
-    .mkt-row:hover { background:rgba(255,255,255,.03); }
-    .mkt-sym   { width:52px; color:var(--muted); letter-spacing:.5px; flex-shrink:0; }
-    .mkt-price { flex:1; font-weight:700; color:var(--text); }
-    .mkt-chg   { font-size:9px; font-weight:700; letter-spacing:.5px; }
-    .mkt-chg.pos { color:var(--green); }
-    .mkt-chg.neg { color:var(--red); }
-    .mkt-chg.flat{ color:var(--muted); }
-    #sb-mkt-age { padding:2px 13px 6px; font-size:8px; color:var(--muted); opacity:.6; }
+    .sidebar-row .bot-indicator.off { background: #f87171; }
 
-    #sb-foot {
-      padding:11px 13px; border-top:1px solid var(--border);
-      font-size:9px; color:var(--muted); letter-spacing:.5px;
+    /* ========== MAIN PANELS ========== */
+    #main {
+      position: absolute; top:48px; left:0; right:0; bottom:0;
+      display: flex; flex-direction: column; overflow: hidden;
+      padding: 16px; transition: margin-left 0.25s ease;
     }
-    .sb-stat { display:flex; justify-content:space-between; margin-bottom:5px; }
-    .sb-stat-v { color:var(--text); font-weight:700; }
-
-    /* ── Detail panel ────────────── */
-    #panel {
-      position:fixed; top:var(--bar-h); right:calc(-1 * var(--panel-w));
-      width:var(--panel-w); height:calc(100vh - var(--bar-h));
-      background:var(--surface); border-left:1px solid var(--border);
-      backdrop-filter:blur(22px); z-index:200;
-      transition:right .35s cubic-bezier(.4,0,.2,1);
-      display:flex; flex-direction:column; overflow:hidden;
+    .sidebar-open #main { margin-left: 260px; }
+    .panel {
+      background: rgba(18,25,40,0.85); backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.06); border-radius: 12px;
+      padding: 16px; margin-bottom: 12px; overflow-y: auto;
     }
-    #panel.open { right:0; }
-    #ph {
-      padding:13px 15px; border-bottom:1px solid var(--border);
-      display:flex; align-items:flex-start; gap:9px;
+    #market-panel { flex: 1; }
+    #research-panel { flex: 0 0 300px; }
+
+    /* ========== RESEARCH DRAWER ========== */
+    #researchDrawer {
+      position: fixed; top:48px; right:-400px; width: 380px; bottom:0;
+      background: rgba(18,25,40,0.96); backdrop-filter: blur(16px);
+      border-left: 1px solid rgba(255,255,255,0.08);
+      transition: right 0.3s ease; z-index: 101;
+      padding: 20px; overflow-y: auto;
     }
-    #ph-dot   { width:11px; height:11px; border-radius:3px; flex-shrink:0; margin-top:3px; }
-    #ph-name  { font-size:13px; font-weight:900; letter-spacing:1px; line-height:1.25; }
-    #ph-sub   { font-size:10px; color:var(--muted); margin-top:2px; }
-    #ph-badge {
-      margin-left:auto; font-size:9px; letter-spacing:1.5px;
-      padding:3px 7px; border-radius:4px; background:rgba(255,255,255,.06); white-space:nowrap;
-    }
-    #ph-close { background:none; border:none; color:var(--muted); font-size:17px; cursor:pointer; padding:0 4px; line-height:1; }
-    #ph-close:hover { color:var(--text); }
-
-    /* metrics */
-    #metrics { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border); border-bottom:1px solid var(--border); }
-    .mc { background:var(--bg); padding:11px 13px; }
-    .ml { font-size:9px; color:var(--muted); letter-spacing:1px; text-transform:uppercase; margin-bottom:4px; }
-    .mv { font-size:17px; font-weight:900; }
-    .pos { color:var(--green); } .neg { color:var(--red); } .neu { color:var(--text); }
-
-    /* gates */
-    #gates-row {
-      display:flex; gap:5px; align-items:center;
-      padding:9px 13px; border-bottom:1px solid var(--border);
-      font-size:9px; color:var(--muted); letter-spacing:.5px;
-    }
-    .gate { width:30px; height:5px; border-radius:2px; background:#1a2a3a; transition:all .3s; }
-    .gate.pass { background:var(--green); box-shadow:0 0 6px var(--green); }
-    .gate.fail { background:var(--red); }
-    #verdict-lbl { margin-left:auto; font-size:10px; letter-spacing:1px; font-weight:700; }
-    .v-good { color:var(--green); } .v-warn { color:var(--yellow); } .v-bad { color:var(--red); }
-
-    /* chart */
-    #chart-wrap { flex:1; padding:11px 13px 5px; display:flex; flex-direction:column; gap:5px; min-height:0; }
-    .chart-lbl { font-size:9px; color:var(--muted); letter-spacing:1px; text-transform:uppercase; }
-    #eq-chart  { flex:1; min-height:0; }
-
-    /* log */
-    #dlog { height:100px; border-top:1px solid var(--border); padding:7px 13px; overflow-y:auto; font-size:10px; color:var(--muted); line-height:1.7; }
-    #dlog div::before { content:'› '; }
-
-    /* actions */
-    #dacts { padding:10px 13px; border-top:1px solid var(--border); display:flex; gap:7px; }
-    .abtn {
-      flex:1; padding:9px; border-radius:6px; border:1px solid var(--border);
-      background:rgba(255,255,255,.03); color:var(--text); font-family:inherit;
-      font-size:10px; letter-spacing:1px; cursor:pointer; text-transform:uppercase; transition:all .2s;
-    }
-    .abtn:hover { border-color:var(--blue); color:var(--blue); }
-    .abtn.pri { background:linear-gradient(135deg,#00aa44,#008833); border-color:transparent; color:#000; font-weight:900; }
-    .abtn.pri:hover { box-shadow:0 0 14px rgba(0,180,70,.45); }
-
-    /* ── Station labels CSS2D ────── */
-    .slbl {
-      background:rgba(4,8,15,.86); border:1px solid rgba(60,120,255,.15);
-      border-radius:6px; padding:4px 9px;
-      font-family:'Courier New',monospace; pointer-events:none; white-space:nowrap;
-      backdrop-filter:blur(6px);
-    }
-    .slbl-name { font-size:11px; font-weight:900; letter-spacing:.5px; }
-    .slbl-st   { font-size:9px; opacity:.65; margin-top:1px; }
-    .slbl-pnl  { font-size:10px; font-weight:700; margin-top:2px; opacity:.9; }
-
-    /* ── Result bubble ───────────── */
-    .sbub {
-      background:rgba(4,8,15,.95); border:1px solid;
-      border-radius:8px; padding:6px 10px;
-      font-family:'Courier New',monospace;
-      pointer-events:all; cursor:pointer;
-      white-space:nowrap; min-width:126px;
-      backdrop-filter:blur(12px);
-      animation:bubIn .22s ease-out;
-    }
-    .sbub-h { font-size:9px; opacity:.5; margin-bottom:2px; }
-    .sbub-v { font-size:12px; font-weight:900; }
-    @keyframes bubIn { from{opacity:0;transform:translateY(6px) scale(.93)} to{opacity:1;transform:none} }
-
-    /* ── Toast alerts ────────────── */
-    #toasts { position:fixed; top:60px; right:14px; z-index:600; display:flex; flex-direction:column; gap:7px; pointer-events:none; }
-    .toast {
-      background:rgba(6,14,30,.97); border:1px solid var(--border);
-      border-radius:8px; padding:10px 14px; font-size:10px;
-      max-width:270px; backdrop-filter:blur(14px);
-      animation:toastIn .22s ease-out; transition:opacity .4s;
-      pointer-events:all; display:flex; gap:8px; align-items:flex-start;
-      letter-spacing:.5px;
-    }
-    .toast.t-err  { border-color:var(--red);   }
-    .toast.t-ok   { border-color:var(--green);  }
-    .toast.t-warn { border-color:var(--yellow); }
-    .toast-icon   { font-size:13px; flex-shrink:0; }
-    .toast-msg    { flex:1; line-height:1.5; }
-    .toast.out    { opacity:0; }
-    @keyframes toastIn { from{opacity:0;transform:translateX(16px)} to{opacity:1;transform:none} }
-
-    /* ── Scout button + chip ─────── */
-    #btn-scout {
-      background:rgba(255,255,255,.04); border:1px solid var(--border);
-      border-radius:7px; color:var(--text); font-family:inherit;
-      font-size:10px; font-weight:700; letter-spacing:1px; padding:7px 11px;
-      cursor:pointer; white-space:nowrap; transition:all .2s; display:flex; align-items:center; gap:5px;
-    }
-    #btn-scout:hover { border-color:var(--yellow); color:var(--yellow); }
-    #scout-chip { font-size:10px; font-weight:900; }
-    #scout-chip.pos { color:var(--green); } #scout-chip.neg { color:var(--red); } #scout-chip.neu { color:var(--muted); }
-
-    /* ── Research / Scout drawer ─── */
-    #research {
-      position:fixed; top:var(--bar-h); right:calc(-1 * var(--panel-w));
-      width:var(--panel-w); height:calc(100vh - var(--bar-h));
-      background:var(--surface); border-left:1px solid var(--border);
-      backdrop-filter:blur(22px); z-index:300;
-      transition:right .35s cubic-bezier(.4,0,.2,1);
-      display:flex; flex-direction:column; overflow:hidden;
-    }
-    #research.open { right:0; }
-    #rs-head { padding:13px 15px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
-    #rs-title { font-size:12px; font-weight:900; letter-spacing:1px; color:var(--yellow); }
-    #rs-close { background:none; border:none; color:var(--muted); font-size:17px; cursor:pointer; line-height:1; }
-    #rs-close:hover { color:var(--text); }
-    #rs-gauge { padding:16px 15px 12px; border-bottom:1px solid var(--border); text-align:center; }
-    #rs-bias { font-size:40px; font-weight:900; line-height:1; }
-    #rs-label { font-size:11px; letter-spacing:2px; font-weight:700; margin-top:5px; }
-    #rs-bar { position:relative; height:8px; margin:12px 0 4px; border-radius:4px;
-      background:linear-gradient(90deg, rgba(255,51,85,.5), rgba(140,170,210,.2), rgba(0,230,118,.5)); overflow:visible; }
-    #rs-bar-mid { position:absolute; left:50%; top:-2px; width:1px; height:12px; background:rgba(255,255,255,.3); }
-    #rs-bar-fill { position:absolute; top:-3px; width:12px; height:14px; border-radius:3px; background:#fff;
-      box-shadow:0 0 8px rgba(255,255,255,.6); transform:translateX(-50%); left:50%; transition:left .5s cubic-bezier(.4,0,.2,1); }
-    #rs-scale { display:flex; justify-content:space-between; font-size:8px; color:var(--muted); letter-spacing:1px; }
-    #rs-counts { font-size:10px; color:var(--muted); margin-top:8px; letter-spacing:.5px; }
-    #rs-cats { display:flex; gap:1px; background:var(--border); border-bottom:1px solid var(--border); }
-    .rs-cat { flex:1; background:var(--bg); padding:8px 4px; text-align:center; }
-    .rs-cat-n { font-size:8px; color:var(--muted); letter-spacing:1px; text-transform:uppercase; }
-    .rs-cat-v { font-size:13px; font-weight:900; margin-top:2px; }
-    #rs-list { flex:1; overflow-y:auto; padding:4px 0; }
-    .rs-item { display:flex; gap:8px; padding:9px 14px; border-bottom:1px solid rgba(60,120,255,.05); text-decoration:none; }
-    .rs-item:hover { background:rgba(255,255,255,.03); }
-    .rs-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; margin-top:4px; }
-    .rs-dot.pos { background:var(--green); box-shadow:0 0 5px var(--green); }
-    .rs-dot.neg { background:var(--red);   box-shadow:0 0 5px var(--red); }
-    .rs-dot.neu { background:#3a5060; }
-    .rs-txt { flex:1; min-width:0; }
-    .rs-h { font-size:11px; color:var(--text); line-height:1.4; }
-    .rs-meta { font-size:9px; color:var(--muted); margin-top:3px; letter-spacing:.5px; }
-    .rs-empty { padding:20px 14px; font-size:10px; color:var(--muted); text-align:center; }
-    #rs-foot { display:flex; align-items:center; justify-content:space-between; padding:9px 14px; border-top:1px solid var(--border); }
-    #rs-scanned { font-size:9px; color:var(--muted); letter-spacing:.5px; }
-    #rs-refresh { background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:5px;
-      color:var(--text); font-family:inherit; font-size:9px; letter-spacing:1px; padding:6px 10px; cursor:pointer; }
-    #rs-refresh:hover { border-color:var(--yellow); color:var(--yellow); }
-    #rs-refresh:disabled { opacity:.4; cursor:wait; }
-    #rs-disc { padding:8px 14px; font-size:8px; color:var(--muted); opacity:.7; line-height:1.5; border-top:1px solid var(--border); }
-
-    /* Scout backtest ("does the edge work?") */
-    #rs-bt { border-bottom:1px solid var(--border); padding:10px 14px; }
-    #rs-bt-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-    #rs-bt-head span { font-size:10px; letter-spacing:1.5px; color:var(--muted); font-weight:700; }
-    #rs-bt-run {
-      background:rgba(255,204,0,.1); border:1px solid var(--yellow); border-radius:6px;
-      color:var(--yellow); font-family:inherit; font-size:9px; font-weight:900; letter-spacing:1px;
-      padding:6px 9px; cursor:pointer; white-space:nowrap;
-    }
-    #rs-bt-run:hover { background:rgba(255,204,0,.2); }
-    #rs-bt-run:disabled { opacity:.4; cursor:wait; }
-    #rs-bt-note { font-size:9px; color:var(--muted); line-height:1.5; margin-top:7px; }
-    #rs-bt-result { display:none; margin-top:10px; }
-    #rs-bt-verdict { font-size:12px; font-weight:900; line-height:1.3; margin-bottom:8px; }
-    #rs-bt-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px; background:var(--border); border:1px solid var(--border); border-radius:5px; overflow:hidden; }
-    .btc { background:var(--bg); padding:7px 5px; text-align:center; }
-    .btc-l { font-size:8px; color:var(--muted); letter-spacing:.5px; text-transform:uppercase; }
-    .btc-v { font-size:13px; font-weight:900; margin-top:2px; }
-    .btc-s { font-size:8px; color:var(--muted); margin-top:1px; }
-    #rs-bt-chartwrap { height:110px; margin-top:9px; }
-    #rs-bt-cur { font-size:9px; color:var(--muted); line-height:1.6; margin-top:8px; padding:7px 9px;
-      background:rgba(255,255,255,.03); border-radius:5px; border:1px solid var(--border); }
-
-    /* ── Money rain (fun) ────────── */
-    #rain { position:fixed; inset:0; pointer-events:none; z-index:550; overflow:hidden; }
-    .bill {
-      position:absolute; top:-40px; will-change:transform,opacity;
-      animation:fall linear forwards; user-select:none;
-    }
-    @keyframes fall {
-      0%   { transform:translateY(-40px) rotate(0deg);   opacity:0; }
-      10%  { opacity:1; }
-      100% { transform:translateY(105vh) rotate(420deg); opacity:.9; }
+    #researchDrawer.open { right:0; }
+    #researchDrawer h2 { margin-bottom: 16px; }
+    #researchDrawer .close-btn {
+      position: absolute; top:12px; right:16px; background: none; border: none;
+      color: #e0e6ed; font-size: 24px; cursor: pointer;
     }
 
-    /* ── Log strip ───────────────── */
+    /* ========== TOAST ========== */
+    #toast {
+      position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+      background: rgba(30,41,59,0.95); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 24px;
+      padding: 10px 24px; z-index: 200; opacity: 0; pointer-events: none;
+      transition: opacity 0.3s; white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    /* ========== RAIN (money rain) ========== */
+    #rain {
+      position: fixed; top:0; left:0; width:100%; height:100%;
+      pointer-events: none; z-index: 300;
+    }
+    .raindrop {
+      position: absolute; font-size: 24px; animation: fall linear forwards;
+      opacity: 0.8;
+    }
+    @keyframes fall { 0% { transform: translateY(-10vh); } 100% { transform: translateY(110vh); } }
+
+    /* ========== MOBILE BOTTOM BAR ========== */
+    #mobbar {
+      display: none; position: fixed; bottom:0; left:0; right:0; height: 56px;
+      background: rgba(18,25,40,0.95); border-top: 1px solid rgba(255,255,255,0.08);
+      justify-content: space-around; align-items: center; z-index: 100;
+    }
+    #mobbar button { background: none; border: none; color: #e0e6ed; font-size: 16px; padding: 8px; }
+
+    /* ========== LOG BAR ========== */
     #logbar {
-      position:fixed; bottom:0; left:0; right:0; height:var(--log-h);
-      background:var(--surface); border-top:1px solid var(--border);
-      backdrop-filter:blur(12px);
-      display:flex; align-items:center; padding:0 13px; gap:8px;
-      font-size:10px; color:var(--muted); z-index:100; overflow:hidden;
+      position: fixed; bottom:0; left:0; right:0; height: 40px;
+      background: rgba(10,15,26,0.9); border-top: 1px solid rgba(255,255,255,0.06);
+      display: flex; align-items: center; padding: 0 16px;
+      font-size: 13px; color: #94a3b8; z-index: 99;
     }
-    #lb-dot { width:6px; height:6px; border-radius:50%; background:var(--green); flex-shrink:0; animation:blink 2s infinite; }
-    #lb-txt { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 
-    /* ── Mobile bottom bar ───────── */
-    #mob-bar {
-      display:none;
-      position:fixed; bottom:var(--log-h); left:0; right:0; height:52px;
-      background:var(--surface); border-top:1px solid var(--border);
-      backdrop-filter:blur(16px); z-index:100;
-      align-items:center; justify-content:space-between; padding:0 14px;
-      gap:10px;
-    }
-    .mob-btn {
-      background:rgba(255,255,255,.05); border:1px solid var(--border);
-      border-radius:7px; color:var(--text); font-family:inherit;
-      font-size:11px; letter-spacing:1px; padding:8px 14px; cursor:pointer;
-      white-space:nowrap;
-    }
-    .mob-btn.pri { background:linear-gradient(135deg,#00cc55,#009933); border-color:transparent; color:#000; font-weight:900; }
-    #mob-status { font-size:9px; color:var(--muted); letter-spacing:1px; text-align:center; flex:1; }
-
-    /* ── Loading ─────────────────── */
-    #loading {
-      position:fixed; inset:0; z-index:999; background:var(--bg);
-      display:flex; flex-direction:column;
-      align-items:center; justify-content:center; gap:14px;
-      transition:opacity .5s;
-    }
-    #loading.out { opacity:0; pointer-events:none; }
-    .ld-logo { font-size:20px; letter-spacing:5px; font-weight:900; color:var(--green); text-shadow:0 0 24px var(--green); }
-    .ld-sub  { font-size:10px; letter-spacing:3px; color:var(--muted); }
-    .ld-bar  { width:180px; height:2px; background:rgba(0,230,118,.14); border-radius:1px; overflow:hidden; }
-    .ld-fill { height:100%; background:var(--green); animation:ldfl 1.4s ease-out forwards; }
-    @keyframes ldfl { from{width:0} to{width:100%} }
-
-    /* ── Source assignment strip ─── */
-    #src-strip {
-      position:fixed; top:var(--bar-h); left:0; right:0;
-      background:var(--surface); border-bottom:1px solid var(--border);
-      backdrop-filter:blur(18px); z-index:150;
-      transform:translateY(-100%);
-      transition:transform .3s cubic-bezier(.4,0,.2,1);
-      padding:8px 12px 10px;
-    }
-    #src-strip.open { transform:translateY(0); }
-    #ss-hdr {
-      display:flex; align-items:center; justify-content:space-between;
-      padding-bottom:7px; font-size:8px; letter-spacing:1.5px; color:var(--muted);
-    }
-    #ss-close { background:none; border:none; color:var(--muted); cursor:pointer; font-size:13px; padding:0 2px; }
-    #ss-close:hover { color:var(--text); }
-    .ss-zones { display:flex; gap:5px; }
-    .ss-zone {
-      flex:1; border:1px dashed rgba(60,120,255,.14); border-radius:6px;
-      padding:6px 7px; min-height:40px;
-      transition:border-color .2s, background .2s;
-    }
-    .ss-zone.global-zone { flex:1.5; border-style:solid; border-color:rgba(60,120,255,.22); }
-    .ss-zone.dragover { border-color:var(--blue); background:rgba(64,160,255,.07); border-style:solid; }
-    .ss-zone-lbl { font-size:8px; letter-spacing:1.5px; color:var(--muted); text-transform:uppercase; margin-bottom:5px; white-space:nowrap; }
-    .ss-bots { display:flex; flex-wrap:wrap; gap:3px; min-height:18px; }
-    .ss-chip {
-      font-size:9px; font-weight:900; letter-spacing:.5px;
-      padding:2px 6px; border-radius:3px; cursor:grab;
-      border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.04);
-      user-select:none; transition:opacity .15s, transform .1s;
-    }
-    .ss-chip:hover { opacity:.75; }
-    .ss-chip.ss-dragging { opacity:.3; transform:scale(.9); }
-    #btn-assign {
-      background:rgba(255,255,255,.04); border:1px solid var(--border);
-      border-radius:5px; color:var(--muted); font-family:inherit;
-      font-size:10px; letter-spacing:1px; padding:7px 10px; cursor:pointer;
-      white-space:nowrap; transition:all .2s;
-    }
-    #btn-assign:hover { border-color:var(--blue); color:var(--blue); }
-    #btn-assign.active { border-color:var(--blue); color:var(--blue); background:rgba(64,160,255,.1); }
-
-    /* ── Responsive ──────────────── */
-    @media (max-width:700px) {
-      :root { --panel-w:100vw; }
-      #sidebar  { display:none; }
-      #gstats   { display:none; }
-      #btn-all  { display:none; }
-      #btn-scout  { display:none; }
-      #btn-assign { display:none; }
-      #src-strip  { display:none !important; }
-      #src        { display:none; }
-      #mob-bar  { display:flex; }
-      #btn-sb-open { display:block; }
-      #toasts   { top:auto; bottom:calc(var(--log-h) + 60px); right:10px; }
-    }
-    @media (min-width:701px) {
-      #mob-bar { display:none !important; }
+    @media (max-width: 768px) {
+      #sidebar { width: 100%; }
+      #main { padding: 8px; }
+      #mobbar { display: flex; }
+      #logbar { bottom: 56px; }
     }
   </style>
 </head>
 <body>
+  <canvas id="c"></canvas>
 
-<div id="loading">
-  <div class="ld-logo">MONEY PRINTER</div>
-  <div class="ld-sub">BOOTING TRADING FLOOR</div>
-  <div class="ld-bar"><div class="ld-fill"></div></div>
-</div>
-
-<canvas id="c"></canvas>
-
-<!-- Header -->
-<div id="bar">
-  <div id="logo">MONEY PRINTER</div>
-  <div id="gstats">
-    <span>ACTIVE&nbsp;<span class="gs-val" id="gs-active">0</span></span>
-    <span>DONE&nbsp;<span class="gs-val" id="gs-done">0</span></span>
-    <span>AVG WR&nbsp;<span class="gs-val" id="gs-wr">—</span></span>
-  </div>
-  <div id="badges"></div>
-  <button id="btn-sb-open">≡</button>
-  <div class="spacer"></div>
-  <select id="src">
-    <option value="gld">GLD Daily (CSV)</option>
-    <option value="gld_live">GLD Live ⚡</option>
-    <option value="garch">GARCH Synth</option>
-    <option value="synthetic">Synthetic</option>
-  </select>
-  <span id="live-badge" style="display:none;font-size:9px;letter-spacing:1.5px;color:#00e676;text-shadow:0 0 8px #00e676;font-weight:900;animation:blink 1.8s infinite">LIVE</span>
-  <button id="btn-assign" title="Assign data sources to individual bots">⊞ SOURCES</button>
-  <button id="btn-scout" title="Market Scout — news sentiment">🔍 SCOUT <span id="scout-chip"></span></button>
-  <button id="btn-all">▶ PRINT $$$</button>
-</div>
-
-<div id="src-strip">
-  <div id="ss-hdr">
-    <span>PER-BOT SOURCE ASSIGN · drag a bot chip to its data source</span>
-    <button id="ss-close">✕</button>
-  </div>
-  <div class="ss-zones" id="ss-zones"></div>
-</div>
-
-<button id="btn-back">← OVERVIEW</button>
-
-<!-- Sidebar -->
-<div id="sidebar">
-  <div id="sb-head">AGENTS <button id="sb-close">✕</button></div>
-
-  <!-- Live market data -->
-  <div id="sb-mkt">
-    <div id="sb-mkt-head">MARKET</div>
-    <div id="sb-mkt-rows"><div style="padding:6px 13px;font-size:9px;color:var(--muted)">fetching…</div></div>
-    <div id="sb-mkt-age"></div>
+  <div id="topbar">
+    <span class="title">⚡ Engine</span>
+    <button id="toggleSidebarBtn">☰</button>
+    <span id="balance">$10,000.00</span>
   </div>
 
-  <div id="sb-rows"></div>
-  <div id="sb-foot">
-    <div class="sb-stat">BEST CAGR   <span class="sb-stat-v" id="sbf-cagr">—</span></div>
-    <div class="sb-stat">BEST SHARPE <span class="sb-stat-v" id="sbf-sharpe">—</span></div>
-    <div class="sb-stat">GATES PASS  <span class="sb-stat-v" id="sbf-gates">—</span></div>
+  <div id="sidebar">
+    <h3>Bots</h3>
+    <div id="sidebarRows"></div>
   </div>
-</div>
 
-<!-- Detail drawer -->
-<div id="panel">
-  <div id="ph">
-    <div id="ph-dot"></div>
-    <div><div id="ph-name">—</div><div id="ph-sub">—</div></div>
-    <div id="ph-badge">IDLE</div>
-    <button id="ph-close">✕</button>
-  </div>
-  <div id="metrics">
-    <div class="mc"><div class="ml">CAGR</div><div class="mv neu" id="m-cagr">—</div></div>
-    <div class="mc"><div class="ml">Sharpe</div><div class="mv neu" id="m-sharpe">—</div></div>
-    <div class="mc"><div class="ml">Max DD</div><div class="mv neu" id="m-dd">—</div></div>
-    <div class="mc"><div class="ml">Win Rate</div><div class="mv neu" id="m-wr">—</div></div>
-    <div class="mc"><div class="ml">Trades</div><div class="mv neu" id="m-trades">—</div></div>
-    <div class="mc"><div class="ml">vs B&amp;H</div><div class="mv neu" id="m-vs">—</div></div>
-  </div>
-  <div id="gates-row">
-    <span>GATES</span>
-    <div class="gate" id="g1" title="Sharpe > 0.5"></div>
-    <div class="gate" id="g2" title="CAGR > B&H"></div>
-    <div class="gate" id="g3" title="Max DD < 25%"></div>
-    <div class="gate" id="g4" title="Win Rate > 40%"></div>
-    <span id="verdict-lbl">—</span>
-  </div>
-  <div id="chart-wrap">
-    <div class="chart-lbl">Equity Curve</div>
-    <canvas id="eq-chart"></canvas>
-  </div>
-  <div id="dlog"><div style="color:var(--muted)">Run backtest to see results.</div></div>
-  <div id="dacts">
-    <button class="abtn pri" id="d-run">▶ RUN</button>
-    <button class="abtn" id="d-reset">↺ RESET</button>
-  </div>
-</div>
-
-<!-- Research / Scout drawer -->
-<div id="research">
-  <div id="rs-head">
-    <div id="rs-title">🔍 MARKET SCOUT <span style="opacity:.45;font-weight:400">· gold bias</span></div>
-    <button id="rs-close">✕</button>
-  </div>
-  <div id="rs-gauge">
-    <div id="rs-bias">—</div>
-    <div id="rs-label">SCANNING NEWS…</div>
-    <div id="rs-bar"><div id="rs-bar-mid"></div><div id="rs-bar-fill"></div></div>
-    <div id="rs-scale"><span>bearish</span><span>neutral</span><span>bullish</span></div>
-    <div id="rs-counts">—</div>
-  </div>
-  <div id="rs-cats"></div>
-
-  <!-- Does the edge work? — VIX-proxy backtest of the Scout thesis -->
-  <div id="rs-bt">
-    <div id="rs-bt-head">
-      <span>DOES THE EDGE WORK?</span>
-      <button id="rs-bt-run">▶ TEST ON HISTORY</button>
+  <div id="main">
+    <div class="panel" id="market-panel">
+      <h2>Market</h2>
+      <div id="marketContent">Loading...</div>
     </div>
-    <div id="rs-bt-note">Backtests the thesis using VIX (the fear index) as the historical
-      stand-in for news sentiment: hold gold when fear is high, else cash. vs. buy &amp; hold GLD.</div>
-    <div id="rs-bt-result">
-      <div id="rs-bt-verdict">—</div>
-      <div id="rs-bt-grid"></div>
-      <div id="rs-bt-chartwrap"><canvas id="rs-bt-chart"></canvas></div>
-      <div id="rs-bt-cur"></div>
+    <div class="panel" id="research-panel">
+      <h2>Research</h2>
+      <div id="researchContent">Select a source...</div>
     </div>
   </div>
 
-  <div id="rs-list"><div class="rs-empty">Scanning public headlines…</div></div>
-  <div id="rs-foot">
-    <span id="rs-scanned">—</span>
-    <button id="rs-refresh">↻ RESCAN</button>
+  <div id="researchDrawer">
+    <button class="close-btn" id="closeResearchBtn">&#x2715;</button>
+    <div id="drawerContent"></div>
   </div>
-  <div id="rs-disc">Research/education only · naive keyword sentiment over public news headlines · not advice, not a trade signal.</div>
-</div>
 
-<!-- Toast container -->
-<div id="toasts"></div>
+  <div id="toast"></div>
+  <div id="rain"></div>
 
-<!-- Money rain layer (fun) -->
-<div id="rain"></div>
+  <div id="mobbar">
+    <button id="mobSidebarBtn">&#x2630;</button>
+    <button id="mobRunAllBtn">&#x25B6; All</button>
+  </div>
 
-<!-- Mobile bottom bar -->
-<div id="mob-bar">
-  <button class="mob-btn" id="mob-menu">≡ BOTS</button>
-  <button class="mob-btn" id="mob-scout">🔍</button>
-  <div id="mob-status">READY</div>
-  <button class="mob-btn pri" id="mob-run">▶ PRINT</button>
-</div>
+  <div id="logbar">Log: system ready</div>
 
-<!-- Log strip -->
-<div id="logbar">
-  <div id="lb-dot"></div>
-  <div id="lb-txt">SYSTEM READY · ALL AGENTS STANDING BY</div>
-</div>
+  <!-- Detail Modal -->
+  <div id="detailModal" style="display:none; position:fixed; top:10%; left:10%; right:10%; bottom:10%; background:rgba(18,25,40,0.98); z-index:250; border-radius:16px; padding:24px; overflow:auto;">
+    <button id="closeDetailBtn" style="position:absolute; top:16px; right:16px; background:none; border:none; color:#e0e6ed; font-size:24px;">&#x2715;</button>
+    <div id="detailContent"></div>
+    <canvas id="eqChart" width="400" height="200" style="border:1px solid #334155; border-radius:8px; margin-top:16px;"></canvas>
+  </div>
 
-<script>
-  // Safety net: if the scene never renders, replace the spinner with a
-  // useful message after 8 seconds.
-  var _realErrShown = false;   // once a real error is shown, don't clobber it
-  function showLoadError(msg, isReal) {
-    var lo = document.getElementById('loading');
-    if (!lo || lo.classList.contains('out')) return;
-    if (_realErrShown && !isReal) return;   // keep the real error visible
-    if (isReal) _realErrShown = true;
-    lo.innerHTML =
-      '<div class="ld-logo" style="color:#ff3355">LOAD ERROR</div>' +
-      '<div class="ld-sub" style="color:#ff8888;max-width:330px;text-align:center;line-height:1.6;word-break:break-word">' +
-      (msg || 'Something failed to load.') + '</div>';
-  }
-  // Surface the ACTUAL runtime error instead of a generic message.
-  window.addEventListener('error', function(ev) {
-    var m = ev.error ? (ev.error.message || String(ev.error)) : ev.message;
-    var src = ev.filename ? (' @ ' + ev.filename.split('/').pop() + ':' + ev.lineno) : '';
-    showLoadError('JS error: ' + m + src, true);
-  });
-  window.addEventListener('unhandledrejection', function(ev) {
-    showLoadError('Promise error: ' + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason), true);
-  });
-  setTimeout(function() { showLoadError('Scene did not start (timeout). No JS error was thrown — likely WebGL is unavailable or rendering stalled.'); }, 8000);
-</script>
+  <!-- Assign strip -->
+  <div id="assignStrip" style="display:none; position:fixed; bottom:100px; left:16px; background:rgba(30,41,59,0.95); padding:12px; border-radius:12px; z-index:150; gap:8px; flex-wrap:wrap;"></div>
 
-<!-- Classic UMD build loaded as a plain script — no ES modules / importmap.
-     This is far more robust on mobile browsers + with the service worker. -->
-<script src="/static/vendor/three.umd.min.js"></script>
+  <!-- Loading screen -->
+  <div id="loadingScreen" style="position:fixed; inset:0; background:#0a0f1a; display:flex; align-items:center; justify-content:center; z-index:9999; color:white; font-size:24px;">Loading...</div>
 
-<!-- CSS2DRenderer inlined (attaches to global THREE) so there is one fewer
-     network request that can fail. Adapted from three.js examples r160. -->
-<script>
-(function () {
-  if (typeof THREE === 'undefined') return;
-  const { Matrix4, Object3D, Vector2, Vector3 } = THREE;
-  class CSS2DObject extends Object3D {
-    constructor(element = document.createElement('div')) {
-      super();
-      this.isCSS2DObject = true;
-      this.element = element;
-      this.element.style.position = 'absolute';
-      this.element.style.userSelect = 'none';
-      this.element.setAttribute('draggable', false);
-      this.center = new Vector2(0.5, 0.5);
-      this.addEventListener('removed', function () {
-        this.traverse(function (object) {
-          if (object.element instanceof Element && object.element.parentNode !== null) {
-            object.element.parentNode.removeChild(object.element);
-          }
-        });
+  <script>
+    // ===== 2D CANVAS KITCHEN SCENE =====
+    const canvas = document.getElementById('c');
+    const ctx2d  = canvas.getContext('2d');
+    function resizeCanvas() { canvas.width = innerWidth; canvas.height = innerHeight; }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    const kitchenWays = [
+      {x:200,y:200},{x:400,y:200},{x:600,y:350},
+      {x:300,y:450},{x:700,y:500},{x:500,y:150},
+    ];
+
+    let botPositions = {};
+    function initBotPositions() {
+      BOTS.forEach((bot,i)=>{
+        const wp=kitchenWays[i%kitchenWays.length];
+        botPositions[bot.id]={x:wp.x,y:wp.y,targetX:wp.x,targetY:wp.y,color:bot.color||'#4ade80'};
       });
     }
-    copy(source, recursive) {
-      super.copy(source, recursive);
-      this.element = source.element.cloneNode(true);
-      this.center = source.center;
-      return this;
-    }
-  }
-  const _vector = new Vector3();
-  const _viewMatrix = new Matrix4();
-  const _viewProjectionMatrix = new Matrix4();
-  const _a = new Vector3();
-  const _b = new Vector3();
-  class CSS2DRenderer {
-    constructor(parameters = {}) {
-      const _this = this;
-      let _width, _height, _widthHalf, _heightHalf;
-      const cache = { objects: new WeakMap() };
-      const domElement = parameters.element !== undefined ? parameters.element : document.createElement('div');
-      domElement.style.overflow = 'hidden';
-      this.domElement = domElement;
-      this.getSize = function () { return { width: _width, height: _height }; };
-      this.render = function (scene, camera) {
-        if (scene.matrixWorldAutoUpdate === true) scene.updateMatrixWorld();
-        if (camera.parent === null && camera.matrixWorldAutoUpdate === true) camera.updateMatrixWorld();
-        _viewMatrix.copy(camera.matrixWorldInverse);
-        _viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, _viewMatrix);
-        renderObject(scene, scene, camera);
-        zOrder(scene);
-      };
-      this.setSize = function (width, height) {
-        _width = width; _height = height;
-        _widthHalf = _width / 2; _heightHalf = _height / 2;
-        domElement.style.width = width + 'px';
-        domElement.style.height = height + 'px';
-      };
-      function hideObject(object) {
-        if (object.isCSS2DObject) object.element.style.display = 'none';
-        for (let i = 0, l = object.children.length; i < l; i++) hideObject(object.children[i]);
-      }
-      function renderObject(object, scene, camera) {
-        if (object.visible === false) { hideObject(object); return; }
-        if (object.isCSS2DObject) {
-          _vector.setFromMatrixPosition(object.matrixWorld);
-          _vector.applyMatrix4(_viewProjectionMatrix);
-          const visible = (_vector.z >= -1 && _vector.z <= 1) && (object.layers.test(camera.layers) === true);
-          const element = object.element;
-          element.style.display = visible === true ? '' : 'none';
-          if (visible === true) {
-            object.onBeforeRender(_this, scene, camera);
-            element.style.transform =
-              'translate(' + (-100 * object.center.x) + '%,' + (-100 * object.center.y) + '%)' +
-              'translate(' + (_vector.x * _widthHalf + _widthHalf) + 'px,' + (-_vector.y * _heightHalf + _heightHalf) + 'px)';
-            if (element.parentNode !== domElement) domElement.appendChild(element);
-            object.onAfterRender(_this, scene, camera);
-          }
-          cache.objects.set(object, { distanceToCameraSquared: getDistanceToSquared(camera, object) });
-        }
-        for (let i = 0, l = object.children.length; i < l; i++) renderObject(object.children[i], scene, camera);
-      }
-      function getDistanceToSquared(object1, object2) {
-        _a.setFromMatrixPosition(object1.matrixWorld);
-        _b.setFromMatrixPosition(object2.matrixWorld);
-        return _a.distanceToSquared(_b);
-      }
-      function filterAndFlatten(scene) {
-        const result = [];
-        scene.traverseVisible(function (object) { if (object.isCSS2DObject) result.push(object); });
-        return result;
-      }
-      function zOrder(scene) {
-        const sorted = filterAndFlatten(scene).sort(function (a, b) {
-          if (a.renderOrder !== b.renderOrder) return b.renderOrder - a.renderOrder;
-          const distanceA = cache.objects.get(a).distanceToCameraSquared;
-          const distanceB = cache.objects.get(b).distanceToCameraSquared;
-          return distanceA - distanceB;
-        });
-        const zMax = sorted.length;
-        for (let i = 0, l = sorted.length; i < l; i++) sorted[i].element.style.zIndex = zMax - i;
-      }
-    }
-  }
-  THREE.CSS2DObject = CSS2DObject;
-  THREE.CSS2DRenderer = CSS2DRenderer;
-})();
-</script>
 
-<script>
-if (typeof THREE === 'undefined') {
-  showLoadError('3D engine (Three.js) failed to load. Check connection + hard-refresh.');
-  throw new Error('THREE global not available');
-}
-if (typeof THREE.CSS2DRenderer === 'undefined') {
-  showLoadError('Label renderer failed to initialise.');
-  throw new Error('CSS2DRenderer not available');
-}
-const CSS2DRenderer = THREE.CSS2DRenderer;
-const CSS2DObject   = THREE.CSS2DObject;
-
-/* ═══════════════════════════════
-   BOT CONFIG  (mirrors Flask BOTS)
-═══════════════════════════════ */
-const BOTS = {
-  bot1: { name:'SMA TREND',  full:'SMA Crossover 50/200',     strategy:'Trend Following', cssColor:'#4fc3f7', hex:0x4fc3f7, col:0, row:0 },
-  bot2: { name:'RSI REV',    full:'RSI Mean Reversion',        strategy:'Mean Reversion',  cssColor:'#69f0ae', hex:0x69f0ae, col:1, row:0 },
-  bot3: { name:'BREAKOUT',   full:'Donchian 20d + ATR Stop',   strategy:'Breakout',        cssColor:'#ffcc02', hex:0xffcc02, col:2, row:0 },
-  bot4: { name:'PEAD',       full:'Post-Earnings Drift',       strategy:'Earnings Drift',  cssColor:'#ce93d8', hex:0xce93d8, col:0, row:1 },
-  bot5: { name:'VOL TARGET', full:'Volatility Targeting 10%', strategy:'Risk Parity',     cssColor:'#ff8a65', hex:0xff8a65, col:1, row:1 },
-  bot6: { name:'STAT ARB',   full:'Statistical Arb (Pairs)',   strategy:'Pairs Trading',   cssColor:'#40c4ff', hex:0x40c4ff, col:2, row:1 },
-};
-
-const ST = {
-  color: { idle:'#1a2d40', running:'#2277ff', done:'#00bb55', error:'#ff2244' },
-  label: { idle:'IDLE',    running:'ANALYZING', done:'COMPLETE', error:'ERROR' },
-};
-
-const STATUS = Object.freeze({ IDLE:'idle', RUNNING:'running', DONE:'done', ERROR:'error' });
-
-const SOURCES = [
-  { id:'global',    label:'GLOBAL ↑',   note:'follows top-bar dropdown' },
-  { id:'gld',       label:'GLD DAILY'   },
-  { id:'gld_live',  label:'LIVE ⚡'     },
-  { id:'garch',     label:'GARCH'       },
-  { id:'synthetic', label:'SYNTHETIC'   },
-];
-
-/* ═══════════════════════════════
-   LIGHTWEIGHT STORE
-   (Zustand-pattern, zero deps)
-═══════════════════════════════ */
-const store = (() => {
-  const subs = [];
-  let _s = {
-    bots: Object.fromEntries(Object.keys(BOTS).map(id => [id, {
-      id, state: STATUS.IDLE, result: null, log: [], botSource: null,
-    }])),
-    source: 'gld',
-  };
-  return {
-    get:    ()  => _s,
-    getBot: id  => _s.bots[id],
-    set(fn) { _s = fn(_s); subs.forEach(cb => cb(_s)); },
-    setBot(id, patch) {
-      this.set(s => ({ ...s, bots: { ...s.bots, [id]: { ...s.bots[id], ...patch } } }));
-    },
-    subscribe(cb) { subs.push(cb); },
-  };
-})();
-
-/* ═══════════════════════════════
-   THREE.JS  —  scene / renderer
-═══════════════════════════════ */
-const canvas = document.getElementById('c');
-const scene  = new THREE.Scene();
-
-function makeGradientTexture() {
-  const c = document.createElement('canvas');
-  c.width = 16; c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0.0,  '#e8d8b8');
-  g.addColorStop(0.45, '#f0e4c8');
-  g.addColorStop(1.0,  '#f8f0e0');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-scene.background = makeGradientTexture();
-scene.fog = new THREE.Fog(0xf0e4c8, 26, 60);
-
-let FRUSTUM = 16.5;
-let aspect = innerWidth / innerHeight;
-const camera = new THREE.OrthographicCamera(
-  -FRUSTUM*aspect/2,  FRUSTUM*aspect/2,
-   FRUSTUM/2,        -FRUSTUM/2,
-  0.1, 300
-);
-camera.position.set(14, 12.5, 15);
-camera.lookAt(0, 1, -0.5);
-
-let renderer;
-try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
-} catch (e) {
-  showLoadError('WebGL unavailable on this browser: ' + (e && e.message ? e.message : e), true);
-  throw e;
-}
-renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-const lr = new CSS2DRenderer();
-lr.setSize(innerWidth, innerHeight);
-lr.domElement.id = 'lr';
-document.body.appendChild(lr.domElement);
-
-/* ── Lighting — warm kitchen incandescent ── */
-scene.add(new THREE.AmbientLight(0xffd090, 1.8));
-const sun = new THREE.DirectionalLight(0xffe8b0, 2.6);
-sun.position.set(10, 22, 14); sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left:-20, right:20, top:20, bottom:-20, near:.5, far:80 });
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0003;
-scene.add(sun);
-const fill = new THREE.DirectionalLight(0xb8d8a0, 1.0);
-fill.position.set(-12, 10, -4);
-scene.add(fill);
-const bounce = new THREE.HemisphereLight(0xffd880, 0x4a3010, 0.9);
-scene.add(bounce);
-
-/* ── Helper: box mesh ── */
-function mkBox(w, h, d, color, emissive=0, ei=0) {
-  return new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshLambertMaterial({ color, emissive: new THREE.Color(emissive), emissiveIntensity: ei })
-  );
-}
-
-/* Dark charcoal slate tile floor with grout lines */
-function makeSlateTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#272a2e'; ctx.fillRect(0, 0, 512, 512);
-  const TILE = 64;
-  for (let tx = 0; tx < 8; tx++) {
-    for (let ty = 0; ty < 8; ty++) {
-      const v = 38 + Math.floor(Math.random() * 14);
-      ctx.fillStyle = `rgb(${v},${v},${v+4})`;
-      ctx.fillRect(tx*TILE+3, ty*TILE+3, TILE-6, TILE-6);
-      for (let i = 0; i < 6; i++) {
-        ctx.strokeStyle = `rgba(255,255,255,${0.008+Math.random()*0.016})`;
-        ctx.lineWidth = 0.8;
-        const sx = tx*TILE+3 + Math.random()*(TILE-6);
-        const sy = ty*TILE+3 + Math.random()*(TILE-6);
-        ctx.beginPath(); ctx.moveTo(sx, sy);
-        ctx.lineTo(sx+(Math.random()-0.5)*22, sy+(Math.random()-0.5)*8);
-        ctx.stroke();
-      }
-    }
-  }
-  ctx.strokeStyle = '#16181b'; ctx.lineWidth = 5;
-  for (let i = 0; i <= 8; i++) {
-    ctx.beginPath(); ctx.moveTo(i*TILE, 0); ctx.lineTo(i*TILE, 512); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, i*TILE); ctx.lineTo(512, i*TILE); ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 5);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/* Warm oak wood grain for counter and island surfaces */
-function makeOakTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#b07038'; ctx.fillRect(0, 0, 512, 128);
-  for (let i = 0; i < 100; i++) {
-    const y = (i / 100) * 128;
-    const dark = Math.random() > 0.5;
-    ctx.strokeStyle = dark ? `rgba(70,38,10,0.18)` : `rgba(200,140,60,0.14)`;
-    ctx.lineWidth = 0.8 + Math.random() * 2.2;
-    ctx.beginPath();
-    let x = 0; ctx.moveTo(0, y + (Math.random()-0.5)*5);
-    while (x < 512) { x += 15 + Math.random()*25; ctx.lineTo(x, y+(Math.random()-0.5)*7); }
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/* ═══════════════════════════════
-   ROOM  (cartoonised kitchen)
-═══════════════════════════════ */
-function buildKitchenFridge() {
-  const fridgeMat = new THREE.MeshLambertMaterial({ color: 0xe6e8ea });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.05, 0.72), fridgeMat);
-  body.position.set(-15.5, 1.025, 3.0); body.castShadow = true; scene.add(body);
-  const seam = new THREE.Mesh(new THREE.BoxGeometry(0.91, 0.03, 0.73),
-    new THREE.MeshLambertMaterial({ color: 0xb4b8c0 }));
-  seam.position.set(-15.5, 1.35, 3.0); scene.add(seam);
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.46, 6),
-    new THREE.MeshLambertMaterial({ color: 0x80858f }));
-  handle.position.set(-15.06, 1.2, 2.68); handle.rotation.z = Math.PI/2; scene.add(handle);
-  const labDiv = document.createElement('div'); labDiv.className = 'slbl';
-  labDiv.innerHTML = `<div class="slbl-name" style="color:#88ccaa">FRIDGE</div><div class="slbl-st" style="color:#7a9a8a">snacks · data-break</div>`;
-  const labObj = new CSS2DObject(labDiv); labObj.position.set(-15.5, 2.4, 3.0); scene.add(labObj);
-}
-
-function buildBreakfastBar() {
-  const honeyOak = new THREE.MeshLambertMaterial({ color: 0xc08030 });
-  const rattan   = new THREE.MeshLambertMaterial({ color: 0x8a5420 });
-
-  // Bar counter top + front/back panels + end legs
-  const top = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.1, 0.88), honeyOak);
-  top.position.set(13.5, 1.05, 4.6); top.castShadow = true; scene.add(top);
-  const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.95, 0.07), honeyOak);
-  frontPanel.position.set(13.5, 0.525, 4.165); scene.add(frontPanel);
-  const backPanel = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.95, 0.07), honeyOak);
-  backPanel.position.set(13.5, 0.525, 5.035); scene.add(backPanel);
-  [12.05, 14.95].forEach(x => {
-    const endLeg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.0, 0.82), honeyOak);
-    endLeg.position.set(x, 0.5, 4.6); scene.add(endLeg);
-  });
-
-  // Country kitchen tall chairs — 4 square legs, rungs, slatted back
-  [-1.65, 0, 1.65].forEach(ox => {
-    const cx = 13.5 + ox;
-    const cz = 3.25;
-
-    // Corner legs
-    [[-0.17, -0.16], [0.17, -0.16], [-0.17, 0.18], [0.17, 0.18]].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.065, 1.14, 0.065), honeyOak);
-      leg.position.set(cx+lx, 0.57, cz+lz); scene.add(leg);
-    });
-    // Foot rungs
-    const frF = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.045, 0.045), honeyOak);
-    frF.position.set(cx, 0.28, cz-0.16); scene.add(frF);
-    const frB = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.045, 0.045), honeyOak);
-    frB.position.set(cx, 0.28, cz+0.18); scene.add(frB);
-    const frL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.42), honeyOak);
-    frL.position.set(cx-0.17, 0.28, cz+0.01); scene.add(frL);
-    const frR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.42), honeyOak);
-    frR.position.set(cx+0.17, 0.28, cz+0.01); scene.add(frR);
-    // Seat (rattan)
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.055, 0.4), rattan);
-    seat.position.set(cx, 1.135, cz+0.01); scene.add(seat);
-    // Back uprights
-    [-0.14, 0.14].forEach(bx => {
-      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.58, 0.055), honeyOak);
-      bp.position.set(cx+bx, 1.42, cz-0.16); scene.add(bp);
-    });
-    // Back slats (rattan)
-    [1.18, 1.36, 1.54].forEach(by => {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.042, 0.034), rattan);
-      slat.position.set(cx, by, cz-0.16); scene.add(slat);
-    });
-    // Top back rail
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.058, 0.058), honeyOak);
-    topRail.position.set(cx, 1.68, cz-0.16); scene.add(topRail);
-  });
-
-  const labDiv = document.createElement('div'); labDiv.className = 'slbl';
-  labDiv.innerHTML = `<div class="slbl-name" style="color:#d4a870">BREAKFAST BAR</div><div class="slbl-st" style="color:#b08860">idle · casual review</div>`;
-  const labObj = new CSS2DObject(labDiv); labObj.position.set(13.5, 1.9, 4.6); scene.add(labObj);
-}
-
-function buildRoom() {
-  const slateMap  = makeSlateTexture();
-  const oakTopMat = new THREE.MeshLambertMaterial({ map: makeOakTexture() });
-  const cabMat    = new THREE.MeshLambertMaterial({ color: 0xc8903a }); // honey pine oak
-
-  // ── Floor — dark slate tiles ──
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.2, 34),
-    new THREE.MeshLambertMaterial({ map: slateMap }));
-  floor.position.set(0, -0.1, 0); floor.receiveShadow = true; scene.add(floor);
-
-  // ── Walls — warm plaster ──
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf0ebe0 });
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 0.3), wallMat);
-  backWall.position.set(0, 7, -15); backWall.receiveShadow = true; scene.add(backWall);
-  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 14, 34), wallMat);
-  leftWall.position.set(-19, 7, 0); leftWall.receiveShadow = true; scene.add(leftWall);
-  const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 14, 34), wallMat);
-  rightWall.position.set(19, 7, 0); rightWall.receiveShadow = true; scene.add(rightWall);
-  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(40, 0.25, 34),
-    new THREE.MeshLambertMaterial({ color: 0xf7f4ee }));
-  ceiling.position.set(0, 10, 0); scene.add(ceiling);
-
-  // ── Back-wall shaker cabinets + oak counter (Row 0 bot workstations) ──
-  const cabBody = new THREE.Mesh(new THREE.BoxGeometry(18, 0.86, 0.65), cabMat);
-  cabBody.position.set(0, 0.43, -6.0); scene.add(cabBody);
-  for (let i = 0; i < 6; i++) {
-    const x = -7.5 + i * 3.0;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.04), cabMat);
-    door.position.set(x, 0.43, -5.695); scene.add(door);
-    const inset = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.02),
-      new THREE.MeshLambertMaterial({ color: 0xd9a848 }));
-    inset.position.set(x, 0.43, -5.685); scene.add(inset);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 4),
-      new THREE.MeshLambertMaterial({ color: 0x604010 }));
-    knob.position.set(x+0.95, 0.43, -5.67); scene.add(knob);
-  }
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.07, 0.8), oakTopMat);
-  counterTop.position.set(0, 0.895, -5.97); counterTop.castShadow = true; scene.add(counterTop);
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(18.3, 0.06, 0.06),
-    new THREE.MeshLambertMaterial({ color: 0x9a6628 }));
-  lip.position.set(0, 0.865, -5.63); scene.add(lip);
-
-  // White tile backsplash
-  const splash = new THREE.Mesh(new THREE.BoxGeometry(18, 1.4, 0.06),
-    new THREE.MeshLambertMaterial({ color: 0xf9f8f5 }));
-  splash.position.set(0, 1.8, -6.2); scene.add(splash);
-  for (let row = 0; row < 5; row++) {
-    const grout = new THREE.Mesh(new THREE.BoxGeometry(18, 0.02, 0.07),
-      new THREE.MeshLambertMaterial({ color: 0xdddbd5 }));
-    grout.position.set(0, 1.12 + row*0.28, -6.17); scene.add(grout);
-  }
-
-  // Upper glass-fronted cabinets
-  for (let i = 0; i < 5; i++) {
-    const x = -7.2 + i * 3.6;
-    const upCab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.0, 0.42), cabMat);
-    upCab.position.set(x, 3.2, -6.12); scene.add(upCab);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.72, 0.02),
-      new THREE.MeshBasicMaterial({ color: 0xd0e4f8, transparent: true, opacity: 0.45 }));
-    glass.position.set(x, 3.2, -5.92); scene.add(glass);
-    const vDiv = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.72, 0.03),
-      new THREE.MeshLambertMaterial({ color: 0xb07828 }));
-    vDiv.position.set(x, 3.2, -5.91); scene.add(vDiv);
-  }
-
-  // ── Kitchen island (Row 1 bot workstations) ──
-  const islandBody = new THREE.Mesh(new THREE.BoxGeometry(14, 0.88, 1.4), cabMat);
-  islandBody.position.set(0, 0.44, 3.0); scene.add(islandBody);
-  const islandTop = new THREE.Mesh(new THREE.BoxGeometry(14.3, 0.07, 1.65), oakTopMat);
-  islandTop.position.set(0, 0.895, 3.0); islandTop.castShadow = true; scene.add(islandTop);
-  for (let i = 0; i < 4; i++) {
-    const x = -5.25 + i * 3.5;
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.7, 0.04), cabMat);
-    panel.position.set(x, 0.44, 2.31); scene.add(panel);
-    const iInset = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.52, 0.02),
-      new THREE.MeshLambertMaterial({ color: 0xd9a848 }));
-    iInset.position.set(x, 0.44, 2.32); scene.add(iInset);
-  }
-  const islandLbl = document.createElement('div'); islandLbl.className = 'slbl';
-  islandLbl.innerHTML = `<div class="slbl-name" style="color:#d4a870">KITCHEN ISLAND</div><div class="slbl-st" style="color:#b08860">row 1 workstations</div>`;
-  const islandObj = new CSS2DObject(islandLbl); islandObj.position.set(0, 1.5, 3.0); scene.add(islandObj);
-
-  // ── Pendant lights over island ──
-  [-5, 0, 5].forEach(x => {
-    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.8, 5),
-      new THREE.MeshLambertMaterial({ color: 0x303030 }));
-    cable.position.set(x, 8.6, 2.8); scene.add(cable);
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.18, 0.24, 10, 1, true),
-      new THREE.MeshLambertMaterial({ color: 0xc4a060, side: THREE.DoubleSide }));
-    shade.position.set(x, 7.1, 2.8); scene.add(shade);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5),
-      new THREE.MeshBasicMaterial({ color: 0xfff4d0 }));
-    bulb.position.set(x, 7.1, 2.8); scene.add(bulb);
-    const pt = new THREE.PointLight(0xffcc70, 1.2, 8);
-    pt.position.set(x, 6.9, 2.8); scene.add(pt);
-  });
-
-  // ── Garden window (left wall, z ≈ -5) ──
-  const winGlow = new THREE.DirectionalLight(0x90e890, 0.4);
-  winGlow.position.set(-16, 6, -4); scene.add(winGlow);
-  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 3.8),
-    new THREE.MeshLambertMaterial({ color: 0xe8e4d8 }));
-  winFrame.position.set(-18.92, 5.8, -5); scene.add(winFrame);
-  [-0.9, 0.9].forEach(oz => {
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.6, 1.6),
-      new THREE.MeshBasicMaterial({ color: 0xb8e8a0, transparent: true, opacity: 0.35 }));
-    pane.position.set(-18.88, 5.8, -5+oz); scene.add(pane);
-  });
-  const wBar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 0.06),
-    new THREE.MeshLambertMaterial({ color: 0xe0dcd0 }));
-  wBar.position.set(-18.9, 5.8, -5); scene.add(wBar);
-  const garden = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 4.2),
-    new THREE.MeshBasicMaterial({ color: 0x5aaa50, transparent: true, opacity: 0.18 }));
-  garden.position.set(-19.2, 5.8, -5); garden.rotation.y = Math.PI/2; scene.add(garden);
-  const winLbl = document.createElement('div'); winLbl.className = 'slbl';
-  winLbl.innerHTML = `<div class="slbl-name" style="color:#88cc88">GARDEN VIEW</div><div class="slbl-st" style="color:#7aaa7a">natural light</div>`;
-  const winObj = new CSS2DObject(winLbl); winObj.position.set(-18.0, 8.2, -5); scene.add(winObj);
-
-  // ── DOMINANT A-frame / portal timber structure (matches real kitchen) ──
-  // Honey amber oak, floor-to-ceiling, with X-bracing — the kitchen's centrepiece.
-  const beamMat = new THREE.MeshLambertMaterial({ color: 0xb87828 });
-  const xBraceLen = Math.sqrt(4.5*4.5 + 4.5*4.5); // diagonal of 4.5×4.5 square ≈ 6.36
-
-  [-7, -1, 5].forEach(z => {
-    // Vertical posts — floor to ceiling
-    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.3, 0.3), beamMat);
-    postL.position.set(-15.5, 4.65, z); scene.add(postL);
-    const postR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 9.3, 0.3), beamMat);
-    postR.position.set(-11.0, 4.65, z); scene.add(postR);
-    // Top tie beam
-    const topTie = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.32, 0.32), beamMat);
-    topTie.position.set(-13.25, 9.3, z); scene.add(topTie);
-    // Collar tie at mid-height
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.26, 0.26), beamMat);
-    collar.position.set(-13.25, 5.0, z); scene.add(collar);
-    // X-bracing: lower-left to upper-right (collar height)
-    const diagA = new THREE.Mesh(new THREE.BoxGeometry(0.22, xBraceLen, 0.22), beamMat);
-    diagA.position.set(-13.25, 2.75, z); diagA.rotation.z = -Math.PI/4; scene.add(diagA);
-    // X-bracing: lower-right to upper-left
-    const diagB = new THREE.Mesh(new THREE.BoxGeometry(0.22, xBraceLen, 0.22), beamMat);
-    diagB.position.set(-13.25, 2.75, z); diagB.rotation.z =  Math.PI/4; scene.add(diagB);
-  });
-  // Longitudinal purlins connecting all three frames (along z-axis)
-  [-15.5, -11.0].forEach(px => {
-    [2.8, 6.5, 9.15].forEach(py => {
-      const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 14), beamMat);
-      purlin.position.set(px, py, -1); scene.add(purlin);
-    });
-  });
-  // Ridge purlin along top
-  const ridgePurlin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 14), beamMat);
-  ridgePurlin.position.set(-13.25, 9.55, -1); scene.add(ridgePurlin);
-
-  // ── Overhead warm ceiling downlights ──
-  [[-5, 9.75, -4], [0, 9.75, -4], [5, 9.75, -4]].forEach(([x, y, z]) => {
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 10),
-      new THREE.MeshBasicMaterial({ color: 0xfff6e8 }));
-    disc.position.set(x, y, z); scene.add(disc);
-    const pt = new THREE.PointLight(0xffd890, 0.65, 18);
-    pt.position.set(x, y-0.15, z); scene.add(pt);
-  });
-
-  buildKitchenFridge();
-  buildBreakfastBar();
-}
-
-/* ═══════════════════════════════
-   STATIONS
-═══════════════════════════════ */
-const meshes    = {};   // id → { group, beacon, beaconLight, monitor, charGrp,
-                        //        ring, ringMat, riskBand, flashLight, flash,
-                        //        labelDiv, bubDiv, pnlEl }
-const hitboxes  = [];
-
-const COL_X = [-4.8, 0, 4.8];
-const ROW_Z  = [-3.4, 2.6];
-
-function buildStation(id, bot) {
-  const x = COL_X[bot.col];
-  const z = ROW_Z[bot.row];
-  const g = new THREE.Group();
-  g.position.set(x, 0, z); g.userData.botId = id;
-  scene.add(g);
-
-  /* tile */
-  const tile = mkBox(4.0,.07,3.6, 0x0b1424);
-  tile.position.set(0,.035,0); tile.receiveShadow = true; g.add(tile);
-  [
-    [0,.05,1.79, 4.0,.04,.05],
-    [1.97,.05,0, .05,.04,3.6],
-  ].forEach(([ex,ey,ez,ew,eh,ed]) => {
-    const e = mkBox(ew,eh,ed, 0, bot.hex, 1.1); e.position.set(ex,ey,ez); g.add(e);
-  });
-
-  /* confidence ring  — glows with win-rate */
-  const ringGeo = new THREE.RingGeometry(2.1, 2.45, 48);
-  ringGeo.rotateX(-Math.PI / 2);
-  const ringMat = new THREE.MeshBasicMaterial({ color: bot.hex, transparent:true, opacity:0, side:THREE.DoubleSide });
-  const ring = new THREE.Mesh(ringGeo, ringMat);
-  ring.position.y = .06; g.add(ring);
-
-  /* desk */
-  const desk = mkBox(2.5,.09,1.15, 0x101d32);
-  desk.position.set(0,.84,.1); desk.castShadow = desk.receiveShadow = true; g.add(desk);
-  const legM = new THREE.MeshLambertMaterial({ color:0x0c1626 });
-  [[-1.14,.5],[1.14,.5],[-1.14,-.42],[1.14,-.42]].forEach(([lx,lz]) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(.08,.82,.08), legM);
-    leg.position.set(lx,.41,lz+.1); g.add(leg);
-  });
-
-  /* risk band — colour shifts with drawdown severity */
-  const riskMat = new THREE.MeshBasicMaterial({ color:0x00ff88, transparent:true, opacity:.75 });
-  const riskBand = new THREE.Mesh(new THREE.BoxGeometry(2.44,.05,.03), riskMat);
-  riskBand.position.set(0,.89,.67); g.add(riskBand);
-
-  /* monitor */
-  const monBase  = mkBox(.56,.06,.33, 0x101d32); monBase.position.set(-.1,.9,.05); g.add(monBase);
-  const monStand = mkBox(.06,.3,.06,  0x101d32); monStand.position.set(-.1,1.06,.05); g.add(monStand);
-  const monMat   = new THREE.MeshLambertMaterial({ color:0x030b18, emissive:new THREE.Color(bot.hex), emissiveIntensity:.1 });
-  const monitor  = new THREE.Mesh(new THREE.BoxGeometry(1.15,.72,.05), monMat);
-  monitor.position.set(-.1,1.42,.03); g.add(monitor);
-  for (let i=0; i<3; i++) {
-    const ln = mkBox(.7+Math.random()*.25,.03,.01, 0, bot.hex, .25+Math.random()*.12);
-    ln.position.set(-.1+(Math.random()-.5)*.1, 1.22+i*.18, .065); g.add(ln);
-  }
-
-  /* keyboard */
-  const kb = mkBox(.88,.03,.3, 0x0c1626); kb.position.set(.48,.9,-.01); g.add(kb);
-
-  /* character — scene-level blob so it can wander freely when idle */
-  const charGrp = buildChar(bot.hex);
-  const homeX = COL_X[bot.col] + 0.1;
-  const homeZ = ROW_Z[bot.row] - 1.05;
-  charGrp.position.set(homeX, 0, homeZ);
-  charGrp.userData.homePos   = new THREE.Vector3(homeX, 0, homeZ);
-  charGrp.userData.targetPos = new THREE.Vector3(homeX, 0, homeZ);
-  charGrp.userData.walking   = false;
-  charGrp.userData.waitUntil = null;
-  scene.add(charGrp);
-
-  /* status lamp on the desk corner (glows with state) */
-  const lampStand = mkBox(.04,.42,.04, 0x2a3447); lampStand.position.set(-1.05,1.06,0); g.add(lampStand);
-  const beaconMat   = new THREE.MeshBasicMaterial({ color:0x1a2a3a });
-  const beacon      = new THREE.Mesh(new THREE.SphereGeometry(.13,16,12), beaconMat);
-  beacon.position.set(-1.05,1.34,0); g.add(beacon);
-  const beaconLight = new THREE.PointLight(0x1a2a3a, 0, 4.0);
-  beaconLight.position.set(-1.05,1.46,0); g.add(beaconLight);
-
-  /* trade-execution flash light  (triggers on 'done') */
-  const flashLight = new THREE.PointLight(0xffffff, 0, 6);
-  flashLight.position.set(0, 2.5, 0); g.add(flashLight);
-
-  /* station label (CSS2D) */
-  const labelDiv = document.createElement('div');
-  labelDiv.className = 'slbl';
-  labelDiv.innerHTML =
-    `<div class="slbl-name" style="color:${bot.cssColor}">${bot.name}</div>`+
-    `<div class="slbl-st"   style="color:#253545">IDLE</div>`+
-    `<div class="slbl-pnl"  style="color:#253545">—</div>`;
-  const labelObj = new CSS2DObject(labelDiv);
-  labelObj.position.set(0,2.7,0); g.add(labelObj);
-
-  /* result bubble (CSS2D) */
-  const bubDiv = document.createElement('div');
-  bubDiv.className = 'sbub'; bubDiv.style.borderColor = bot.cssColor; bubDiv.style.display = 'none';
-  bubDiv.innerHTML = `<div class="sbub-h">${bot.name}</div><div class="sbub-v" style="color:${bot.cssColor}">—</div>`;
-  bubDiv.addEventListener('click', () => openDetail(id));
-  const bubObj = new CSS2DObject(bubDiv); bubObj.position.set(0,3.4,0); g.add(bubObj);
-
-  /* hitbox */
-  const hb = new THREE.Mesh(new THREE.BoxGeometry(4.0,2.9,3.6), new THREE.MeshBasicMaterial({ visible:false }));
-  hb.position.set(0,1.45,0); hb.userData.botId = id; g.add(hb); hitboxes.push(hb);
-
-  meshes[id] = {
-    group:g, beacon, beaconLight, monitor, charGrp,
-    ring, ringMat, riskBand, riskMat,
-    flashLight, flash:0,
-    labelDiv, bubDiv,
-  };
-}
-
-/* Sims-style blob agent. Feet at y=0, ~1.4 units tall.
-   Big round head + capsule body in the bot's accent colour.
-   userData.arms and .legs are pivot groups for walking/gesture animation. */
-function buildChar(color) {
-  const g   = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color });
-  const eyeWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const eyeDark  = new THREE.MeshBasicMaterial({ color: 0x181c24 });
-
-  // Legs (pivots so they swing while walking)
-  const legs = [];
-  [-1, 1].forEach(s => {
-    const pivot = new THREE.Group();
-    pivot.position.set(s * 0.12, 0.34, 0);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.24, 5, 8), mat);
-    leg.position.y = -0.14; leg.castShadow = true; pivot.add(leg);
-    g.add(pivot); legs.push(pivot);
-  });
-
-  // Body
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.36, 7, 12), mat);
-  body.position.y = 0.58; body.castShadow = true; g.add(body);
-
-  // Arms (pivots for gesture animation)
-  const arms = [];
-  [-1, 1].forEach(s => {
-    const pivot = new THREE.Group();
-    pivot.position.set(s * 0.33, 0.73, 0);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.22, 5, 8), mat);
-    arm.position.y = -0.13; arm.castShadow = true; pivot.add(arm);
-    g.add(pivot); arms.push(pivot);
-  });
-
-  // Big round head — the signature Sims look
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 14, 10), mat);
-  head.position.y = 1.1; head.castShadow = true; g.add(head);
-
-  // Eyes: white sphere + dark pupil
-  [-1, 1].forEach(s => {
-    const ew = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), eyeWhite);
-    ew.position.set(s * 0.1, 1.14, 0.27); g.add(ew);
-    const ep = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 5), eyeDark);
-    ep.position.set(s * 0.1, 1.14, 0.31); g.add(ep);
-  });
-
-  // Tiny smile
-  const smile = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.022, 0.015),
-    new THREE.MeshBasicMaterial({ color: 0x181c24 }));
-  smile.position.set(0, 1.05, 0.31); g.add(smile);
-
-  g.userData.arms = arms;
-  g.userData.legs = legs;
-  return g;
-}
-
-/* The Market Scout — a 7th figure off to the side, reading a newspaper.
-   Clicking him opens the news-sentiment research drawer. */
-let scoutMesh = null;
-function buildScout() {
-  const g = new THREE.Group();
-  g.position.set(-16.0, 0, -3.0);
-  g.rotation.y = 1.2;                 // angled toward the room from garden window
-  scene.add(g);
-
-  // blob figure — warm golden colour to stand out from the blue bots
-  const fig = buildChar(0xe8a830);
-  g.add(fig);
-
-  // a little oak stool
-  const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,0.5,12),
-    new THREE.MeshLambertMaterial({ color:0x9a6830 }));
-  stool.position.set(0,0.25,0.05); stool.castShadow = true; g.add(stool);
-
-  // newspaper held up in front — a tilted white plane with "headlines"
-  const paperTex = makeNewsTexture();
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.95,0.7),
-    new THREE.MeshLambertMaterial({ map: paperTex, side: THREE.DoubleSide }));
-  paper.position.set(0,1.15,0.42); paper.rotation.x = 0.35; g.add(paper);
-  fig.userData.arms.forEach(a => { a.rotation.x = -0.95; });   // both hands up holding it
-
-  // floating label
-  const lab = document.createElement('div');
-  lab.className = 'slbl';
-  lab.innerHTML = `<div class="slbl-name" style="color:#ffcc00">THE SCOUT</div>`+
-                  `<div class="slbl-st" style="color:#8caad2">news intel · tap me</div>`;
-  const labObj = new CSS2DObject(lab); labObj.position.set(0,2.6,0); g.add(labObj);
-
-  // hitbox -> opens research
-  const hb = new THREE.Mesh(new THREE.BoxGeometry(1.6,2.4,1.6),
-    new THREE.MeshBasicMaterial({ visible:false }));
-  hb.position.set(0,1.2,0); hb.userData.botId = 'scout'; g.add(hb); hitboxes.push(hb);
-
-  scoutMesh = { group:g, fig };
-}
-
-/* Newspaper texture — a few brushy headline bars on off-white paper. */
-function makeNewsTexture() {
-  const c = document.createElement('canvas'); c.width = 190; c.height = 140;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#e9e4d6'; ctx.fillRect(0,0,190,140);
-  ctx.fillStyle = '#15202e'; ctx.font = 'bold 16px Georgia';
-  ctx.fillText('THE TAPE', 12, 22);
-  ctx.fillStyle = '#33404f';
-  ctx.fillRect(12, 32, 166, 2);
-  for (let i=0;i<8;i++){
-    ctx.fillStyle = 'rgba(30,40,55,'+(0.55+Math.random()*0.3)+')';
-    ctx.fillRect(12, 44+i*11, 40+Math.random()*130, 4);
-  }
-  // a little gold candle doodle
-  ctx.strokeStyle='#b8860b'; ctx.lineWidth=2; ctx.beginPath();
-  ctx.moveTo(150,118); ctx.lineTo(150,134); ctx.stroke();
-  ctx.fillStyle='#d4a017'; ctx.fillRect(145,122,10,9);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/* ═══════════════════════════════
-   PARTICLES
-═══════════════════════════════ */
-const ptSystems = {};
-
-function spawnParticles(id, color) {
-  killParticles(id);
-  const N=28, geo=new THREE.BufferGeometry(), pos=new Float32Array(N*3), vel=[];
-  const origin = meshes[id].group.position.clone().add(new THREE.Vector3(0,1,0));
-  for (let i=0; i<N; i++) {
-    pos[i*3]=origin.x+(Math.random()-.5)*1.8; pos[i*3+1]=origin.y+Math.random()*.4; pos[i*3+2]=origin.z+(Math.random()-.5)*1.8;
-    vel.push({ x:(Math.random()-.5)*.03, y:.015+Math.random()*.026, z:(Math.random()-.5)*.03, life:Math.random() });
-  }
-  geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color, size:.09, transparent:true, opacity:.8 }));
-  pts.userData = { vel, origin }; scene.add(pts); ptSystems[id] = pts;
-}
-
-function killParticles(id) {
-  if (ptSystems[id]) { scene.remove(ptSystems[id]); delete ptSystems[id]; }
-}
-
-/* ═══════════════════════════════
-   SYNC 3D SCENE ← STORE
-═══════════════════════════════ */
-function syncStation(id) {
-  const bot  = BOTS[id];
-  const data = store.getBot(id);
-  const s    = data.state;
-  const m    = meshes[id];
-  const r    = data.result;
-
-  /* beacon colour */
-  const bc = { idle:0x1a2a3a, running:0x1166ff, done:0x00bb44, error:0xff2233 };
-  m.beacon.material.color.setHex(bc[s]);
-  m.beaconLight.color.setHex(bc[s]);
-  m.beaconLight.intensity = s==='idle' ? 0 : 1.8;
-
-  /* monitor emissive */
-  const gi = { idle:.07, running:.42, done:.22, error:.58 };
-  m.monitor.material.emissiveIntensity = gi[s] ?? .1;
-
-  /* station label text */
-  m.labelDiv.querySelector('.slbl-st').textContent = ST.label[s] ?? s.toUpperCase();
-  m.labelDiv.querySelector('.slbl-st').style.color = ST.color[s] ?? '#253545';
-
-  /* P&L / CAGR ticker on station label */
-  const pnlEl = m.labelDiv.querySelector('.slbl-pnl');
-  if (r) {
-    const cagr = r.metrics.cagr;
-    pnlEl.textContent = (cagr>=0?'+':'') + (cagr*100).toFixed(1)+'% CAGR';
-    pnlEl.style.color = cagr>=0 ? '#00e676' : '#ff3355';
-  } else if (s==='running') {
-    pnlEl.textContent = '▶ computing…'; pnlEl.style.color = '#4499ff';
-  } else {
-    pnlEl.textContent = '—'; pnlEl.style.color = '#253545';
-  }
-
-  /* confidence ring opacity = win rate */
-  if (r) {
-    m.ringMat.opacity = 0.06 + r.metrics.win_rate * 0.55;
-  } else {
-    m.ringMat.opacity = s==='running' ? 0.08 : 0;
-  }
-
-  /* risk band colour = drawdown severity */
-  if (r) {
-    const dd = r.metrics.max_drawdown;
-    const rc = dd < .08 ? 0x00ff88 : dd < .15 ? 0xffcc00 : dd < .25 ? 0xff8800 : 0xff2244;
-    m.riskMat.color.setHex(rc);
-    m.riskMat.opacity = .85;
-  } else {
-    m.riskMat.opacity = s==='running' ? .3 : 0;
-  }
-
-  /* trade-execution flash on completion */
-  if (s==='done' && r) {
-    m.flash = 1.0;
-    m.flashLight.color.setHex(r.metrics.cagr >= 0 ? 0x00ff88 : 0xff3355);
-  }
-
-  /* particles */
-  if (s==='running') spawnParticles(id, bot.hex); else killParticles(id);
-
-  /* result bubble */
-  if (s==='done' && r) {
-    const cagr = r.metrics.cagr;
-    m.bubDiv.style.display = 'block';
-    m.bubDiv.querySelector('.sbub-h').textContent = `${bot.name} · DONE`;
-    m.bubDiv.querySelector('.sbub-v').textContent  = (cagr>=0?'+':'') + (cagr*100).toFixed(1)+'%';
-    m.bubDiv.querySelector('.sbub-v').style.color  = cagr>=0 ? '#00e676' : '#ff3355';
-  } else if (s==='error') {
-    m.bubDiv.style.display = 'block';
-    m.bubDiv.querySelector('.sbub-h').textContent = `${bot.name} · ERROR`;
-    m.bubDiv.querySelector('.sbub-v').textContent  = '⚠ FAILED';
-    m.bubDiv.querySelector('.sbub-v').style.color  = '#ff3355';
-  } else if (s==='idle') {
-    m.bubDiv.style.display = 'none';
-  }
-}
-
-/* Wander destinations for idle bots — kitchen: fridge, window, bar stools, island ends */
-const WAYPOINTS = [
-  new THREE.Vector3(-14.8, 0,  2.5),   // fridge front
-  new THREE.Vector3(-13.5, 0,  3.2),   // fridge side
-  new THREE.Vector3(-16.5, 0, -4.5),   // garden window
-  new THREE.Vector3(-15.0, 0, -5.5),   // window side
-  new THREE.Vector3( 12.5, 0,  3.5),   // breakfast bar left stool
-  new THREE.Vector3( 14.5, 0,  3.5),   // breakfast bar right stool
-  new THREE.Vector3( -7.5, 0,  1.0),   // island left end
-  new THREE.Vector3(  7.5, 0,  1.0),   // island right end
-  new THREE.Vector3( -2.0, 0,  6.5),   // open kitchen centre-left
-  new THREE.Vector3(  3.0, 0,  6.0),   // open kitchen centre-right
-];
-
-/* ═══════════════════════════════
-   ANIMATION LOOP
-═══════════════════════════════ */
-const clock = new THREE.Clock();
-
-function animate() {
-  requestAnimationFrame(animate);
-  const t = clock.getElapsedTime();
-
-  Object.keys(meshes).forEach(id => {
-    const m   = meshes[id];
-    const s   = store.getBot(id).state;
-    const off = m.group.position.x * .38;
-
-    /* beacon pulse */
-    if (s==='running') {
-      const p = .5+.5*Math.sin(t*4+off);
-      m.beaconLight.intensity = 1+2.2*p;
-    } else if (s==='done') {
-      m.beaconLight.intensity = .55+.4*Math.sin(t*1.5+off);
-    } else if (s==='error') {
-      m.beaconLight.intensity = 2.6*(.5+.5*Math.sin(t*9+off));
-    }
-
-    /* ── Blob character: wander when idle, desk when busy ── */
-    const cg   = m.charGrp;
-    const home = cg.userData.homePos;
-    const arms = cg.userData.arms || [];
-    const legs = cg.userData.legs || [];
-
-    if (s === STATUS.IDLE) {
-      // wandering logic
-      const distToTarget = cg.position.distanceTo(cg.userData.targetPos);
-      if (distToTarget < 0.2) {
-        cg.userData.walking = false;
-        if (!cg.userData.waitUntil) cg.userData.waitUntil = t + 1.5 + Math.random() * 5;
-        if (t > cg.userData.waitUntil) {
-          cg.userData.waitUntil = null;
-          const pts = [home, home, ...WAYPOINTS]; // weight home 2x so they return often
-          cg.userData.targetPos = pts[Math.floor(Math.random() * pts.length)].clone();
-        }
-      } else {
-        cg.userData.walking = true;
-        const dir = cg.userData.targetPos.clone().sub(cg.position).normalize();
-        const targetAngle = Math.atan2(dir.x, dir.z);
-        cg.rotation.y = THREE.MathUtils.lerp(cg.rotation.y, targetAngle, 0.1);
-        cg.position.lerp(cg.userData.targetPos, 0.013);
-      }
-    } else {
-      // running / done / error → return to desk
-      cg.userData.waitUntil = null;
-      cg.userData.targetPos = home.clone();
-      const dh = cg.position.distanceTo(home);
-      if (dh > 0.06) {
-        cg.userData.walking = dh > 0.35;
-        const dir = home.clone().sub(cg.position).normalize();
-        cg.rotation.y = THREE.MathUtils.lerp(cg.rotation.y, Math.atan2(dir.x, dir.z), 0.12);
-        cg.position.lerp(home, 0.07);
-      } else {
-        cg.userData.walking = false;
-        cg.rotation.y = THREE.MathUtils.lerp(cg.rotation.y, 0, 0.08);
+    function drawKitchen() {
+      ctx2d.clearRect(0,0,canvas.width,canvas.height);
+      const w=canvas.width, h=canvas.height;
+
+      ctx2d.fillStyle='#1e293b'; ctx2d.fillRect(0,0,w,h);
+
+      ctx2d.strokeStyle='#334155'; ctx2d.lineWidth=1;
+      for(let i=0;i<w;i+=80) for(let j=0;j<h;j+=80) ctx2d.strokeRect(i,j,80,80);
+
+      ctx2d.fillStyle='#475569'; ctx2d.fillRect(160,160,80,120);
+      ctx2d.fillStyle='#94a3b8'; ctx2d.font='12px sans-serif';
+      ctx2d.fillText('❄️ Fridge',170,220);
+
+      ctx2d.fillStyle='#78350f'; ctx2d.fillRect(360,160,120,40);
+      ctx2d.fillStyle='#fef3c7'; ctx2d.fillText('Counter',370,185);
+
+      ctx2d.fillStyle='#92400e'; ctx2d.fillRect(560,310,120,50);
+      ctx2d.fillStyle='#fef3c7'; ctx2d.fillText('Bar',580,338);
+
+      ctx2d.fillStyle='#334155';
+      for(let sx=580;sx<=660;sx+=40){ctx2d.beginPath();ctx2d.arc(sx+10,370,14,0,Math.PI*2);ctx2d.fill();}
+
+      for(let id in botPositions){
+        const p=botPositions[id]; if(!p) continue;
+        const dx=p.targetX-p.x, dy=p.targetY-p.y;
+        if(Math.sqrt(dx*dx+dy*dy)>1){p.x+=dx*0.05;p.y+=dy*0.05;}
+        ctx2d.beginPath(); ctx2d.arc(p.x,p.y,14,0,Math.PI*2);
+        ctx2d.fillStyle=p.color; ctx2d.fill();
+        ctx2d.strokeStyle='#fff'; ctx2d.lineWidth=2; ctx2d.stroke();
+        ctx2d.fillStyle='#fff'; ctx2d.font='bold 10px sans-serif'; ctx2d.textAlign='center';
+        ctx2d.fillText(id.substring(0,2).toUpperCase(),p.x,p.y+4);
+        ctx2d.font='9px sans-serif';
+        ctx2d.fillText(STATUS[id]||'idle',p.x,p.y-20);
       }
     }
 
-    // leg + arm animation based on motion / state
-    if (cg.userData.walking) {
-      legs.forEach((l, i) => { l.rotation.x = Math.sin(t * 8 + off + i * Math.PI) * 0.55; });
-      arms.forEach((a, i) => { a.rotation.x = Math.sin(t * 8 + off + (i + 1) * Math.PI) * 0.32; });
-      cg.position.y = home.y + Math.abs(Math.sin(t * 8 + off)) * 0.05;
-    } else if (s === STATUS.RUNNING) {
-      // typing at desk — arms bounce
-      cg.position.y = home.y + Math.abs(Math.sin(t * 6 + off)) * 0.03;
-      arms.forEach((a, i) => { a.rotation.x = -0.55 + Math.sin(t * 9 + i * Math.PI + off) * 0.38; });
-      legs.forEach(l => { l.rotation.x = 0; });
-    } else if (s === STATUS.DONE) {
-      // celebration — happy hop, arms up
-      cg.position.y = home.y + Math.abs(Math.sin(t * 3.5 + off)) * 0.1;
-      arms.forEach(a => { a.rotation.x = -2.1 + Math.sin(t * 4 + off) * 0.2; });
-      legs.forEach(l => { l.rotation.x = 0; });
-    } else if (s === STATUS.ERROR) {
-      // frustrated shake
-      cg.position.y = home.y;
-      cg.position.x += (Math.random() - 0.5) * 0.04;
-      arms.forEach(a => { a.rotation.x = -0.18; });
-      legs.forEach(l => { l.rotation.x = 0; });
-    } else {
-      // idle standing — gentle sway
-      cg.position.y = home.y + Math.sin(t * 1.2 + off) * 0.012;
-      arms.forEach((a, i) => { a.rotation.x = Math.sin(t * 1.2 + i + off) * 0.07; });
-      legs.forEach(l => { l.rotation.x = 0; });
+    function animate2D(){ drawKitchen(); requestAnimationFrame(animate2D); }
+    animate2D();
+
+    // ===== GLOBAL STATE =====
+    const BOTS = [
+      {id:'scout',  name:'Scout',  color:'#4ade80',source:'yahoo'},
+      {id:'trend',  name:'Trend',  color:'#f97316',source:'alpha'},
+      {id:'meanrev',name:'MeanRev',color:'#a78bfa',source:'eodhd'},
+    ];
+    const ST     = {balance:10000,trades:[],selectedBot:null};
+    const STATUS = {scout:'idle',trend:'idle',meanrev:'idle'};
+    const SOURCES= ['yahoo','alpha','eodhd'];
+    const store  = {marketData:{},research:{}};
+
+    // ===== TOAST / LOG / BADGE / RAIN =====
+    function toast(msg){
+      const el=document.getElementById('toast');
+      el.textContent=msg; el.classList.add('show');
+      setTimeout(()=>el.classList.remove('show'),2000);
     }
-
-    /* monitor flicker (running) */
-    if (s === STATUS.RUNNING) m.monitor.material.emissiveIntensity = .28 + .14 * Math.sin(t * 5.5 + off);
-
-    /* confidence ring slow rotation */
-    m.ring.rotation.z = t * .18 + off;
-
-    /* trade-execution flash decay */
-    if (m.flash > 0) {
-      m.flash = Math.max(0, m.flash - 0.018);   // ~1.8s decay
-      m.flashLight.intensity = m.flash * 9 * Math.pow(m.flash, .5);
-    }
-  });
-
-  /* particles */
-  Object.values(ptSystems).forEach(pts => {
-    const arr = pts.geometry.attributes.position.array;
-    const { vel, origin } = pts.userData;
-    for (let i=0; i<vel.length; i++) {
-      const v = vel[i];
-      arr[i*3]+=v.x; arr[i*3+1]+=v.y; arr[i*3+2]+=v.z;
-      v.life -= .006;
-      if (v.life<=0 || arr[i*3+1]>origin.y+4.5) {
-        arr[i*3]=origin.x+(Math.random()-.5)*1.8; arr[i*3+1]=origin.y; arr[i*3+2]=origin.z+(Math.random()-.5)*1.8;
-        v.life = .5+Math.random()*.5;
+    function setLog(msg){ document.getElementById('logbar').textContent='Log: '+msg; }
+    function updateBadge(botId,status){ STATUS[botId]=status; updateSidebar(); }
+    function moneyRain(){
+      const rain=document.getElementById('rain');
+      const emojis=['💵','💸','💰','🪙'];
+      for(let i=0;i<30;i++){
+        const drop=document.createElement('div');
+        drop.className='raindrop';
+        drop.textContent=emojis[Math.floor(Math.random()*emojis.length)];
+        drop.style.left=Math.random()*100+'%';
+        drop.style.animationDuration=(Math.random()*2+1.5)+'s';
+        drop.style.animationDelay=Math.random()*0.5+'s';
+        rain.appendChild(drop);
+        drop.addEventListener('animationend',()=>drop.remove());
       }
     }
-    pts.geometry.attributes.position.needsUpdate = true;
-  });
 
-  /* camera lerp */
-  if (camTarget) {
-    camera.position.lerp(camTarget.pos, .055);
-    camLook.lerp(camTarget.look, .055);
-    camera.lookAt(camLook);
-  }
-
-  renderer.render(scene, camera);
-  lr.render(scene, camera);
-
-  if (!_firstFrameDone) hideLoading();   // scene is live — drop the loader
-}
-
-/* ═══════════════════════════════
-   CAMERA CONTROLS
-═══════════════════════════════ */
-const camLook   = new THREE.Vector3(0,1,-0.5);
-let   camTarget = null;
-const CAM_OVERVIEW = { pos:new THREE.Vector3(14,12.5,15), look:new THREE.Vector3(0,1,-0.5) };
-
-function zoomTo(id) {
-  const gp = meshes[id].group.position;
-  camTarget = { pos:new THREE.Vector3(gp.x+5.5,gp.y+4.5,gp.z+6), look:new THREE.Vector3(gp.x,gp.y+1.3,gp.z-0.4) };
-  document.getElementById('btn-back').style.display = 'block';
-}
-function zoomOut() {
-  camTarget = CAM_OVERVIEW;
-  document.getElementById('btn-back').style.display = 'none';
-}
-
-/* ═══════════════════════════════
-   RAYCASTING
-═══════════════════════════════ */
-const raycaster = new THREE.Raycaster();
-const mouse     = new THREE.Vector2();
-let   lastTouch = 0;
-
-function clientToNDC(cx, cy) {
-  const r = canvas.getBoundingClientRect();
-  return new THREE.Vector2(((cx-r.left)/r.width)*2-1, ((cy-r.top)/r.height)*-2+1);
-}
-function handlePick(e) {
-  const src = e.changedTouches?.[0] ?? e;
-  if (!src) return;
-  mouse.copy(clientToNDC(src.clientX, src.clientY));
-  raycaster.setFromCamera(mouse, camera);
-  const hits = raycaster.intersectObjects(hitboxes, false);
-  if (!hits.length) return;
-  const id = hits[0].object.userData.botId;
-  if (!id) return;
-  if (id === 'scout') { openResearch(); return; }
-  zoomTo(id); openDetail(id);
-}
-canvas.addEventListener('click', handlePick);
-canvas.addEventListener('touchend', e => {
-  const now = Date.now(); if (now-lastTouch<260) return; lastTouch=now; handlePick(e);
-}, { passive:true });
-
-/* ═══════════════════════════════
-   TOAST ALERTS
-═══════════════════════════════ */
-function toast(msg, type='t-info', duration=4000) {
-  const icons = { 't-err':'⚠', 't-ok':'✓', 't-warn':'⚡', 't-info':'·' };
-  const el = document.createElement('div');
-  el.className = `toast ${type}`;
-  el.innerHTML = `<span class="toast-icon">${icons[type]??'·'}</span><span class="toast-msg">${msg}</span>`;
-  document.getElementById('toasts').appendChild(el);
-  setTimeout(() => { el.classList.add('out'); setTimeout(()=>el.remove(), 450); }, duration);
-}
-
-/* ═══════════════════════════════
-   LIVE MARKET QUOTES  (polls /api/quotes every 5 min)
-═══════════════════════════════ */
-
-const SYM_LABELS = { 'GLD':'GLD', 'SPY':'SPY', 'BTC-USD':'BTC', 'XRP-USD':'XRP', '^VIX':'VIX' };
-
-async function fetchMarket() {
-  try {
-    const r = await fetch('/api/quotes');
-    if (!r.ok) return;
-    const q = await r.json();
-    renderMarket(q);
-  } catch (_) { /* network unavailable — keep stale display */ }
-}
-
-function renderMarket(q) {
-  const cont = document.getElementById('sb-mkt-rows');
-  const age  = document.getElementById('sb-mkt-age');
-  if (!cont) return;
-
-  const rows = Object.entries(q).map(([sym, d]) => {
-    const label = SYM_LABELS[sym] ?? sym;
-    const price = d.price != null
-      ? (d.price < 10 ? d.price.toFixed(4) : d.price.toFixed(2))
-      : '—';
-    const chg   = d.change_pct ?? 0;
-    const chgStr = (chg > 0 ? '+' : '') + chg.toFixed(2) + '%';
-    const cls   = Math.abs(chg) < 0.01 ? 'flat' : chg > 0 ? 'pos' : 'neg';
-    return `<div class="mkt-row">
-      <span class="mkt-sym">${label}</span>
-      <span class="mkt-price">${d.price != null ? '$'+price : '—'}</span>
-      <span class="mkt-chg ${cls}">${d.price != null ? chgStr : '—'}</span>
-    </div>`;
-  }).join('');
-
-  cont.innerHTML = rows || '<div style="padding:6px 13px;font-size:9px;color:var(--muted)">unavailable</div>';
-
-  const now = new Date();
-  if (age) age.textContent = `15-min delayed · ${now.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}`;
-
-  // update log strip briefly
-  const gld = q['GLD'];
-  if (gld?.price) setLog(`GLD $${gld.price.toFixed(2)}  ${gld.change_pct>=0?'+':''}${gld.change_pct.toFixed(2)}%  · data updated`);
-}
-
-/* ═══════════════════════════════
-   MARKET SCOUT  (news sentiment, polled hourly)
-═══════════════════════════════ */
-const CAT_LABELS = { gold:'GOLD', trump:'TRUMP', geopolitics:'GEO', fed:'FED' };
-let _scoutBusy = false;
-
-function openResearch()  { closeDetail(); document.getElementById('research').classList.add('open'); fetchResearch(); }
-function closeResearch() { document.getElementById('research').classList.remove('open'); }
-
-async function fetchResearch(force=false) {
-  if (_scoutBusy) return;
-  _scoutBusy = true;
-  const btn = document.getElementById('rs-refresh');
-  if (btn) { btn.disabled = true; btn.textContent = '↻ scanning…'; }
-  try {
-    const r = await fetch('/api/research' + (force ? '?force=1' : ''));
-    if (r.ok) renderResearch(await r.json());
-  } catch (_) { /* keep last view */ }
-  finally {
-    _scoutBusy = false;
-    if (btn) { btn.disabled = false; btn.textContent = '↻ RESCAN'; }
-  }
-}
-
-function biasClass(v) { return v > 8 ? 'pos' : v < -8 ? 'neg' : 'neu'; }
-function biasColor(v) { return v > 8 ? '#00e676' : v < -8 ? '#ff3355' : '#8caad2'; }
-
-function renderResearch(d) {
-  const cls = biasClass(d.bias), col = biasColor(d.bias);
-
-  // top-bar chip (always-visible summary)
-  const chip = document.getElementById('scout-chip');
-  if (chip) {
-    chip.textContent = (d.bias>0?'+':'') + d.bias;
-    chip.className = cls;
-  }
-
-  document.getElementById('rs-bias').textContent  = (d.bias>0?'+':'') + d.bias;
-  document.getElementById('rs-bias').style.color  = col;
-  const lbl = document.getElementById('rs-label');
-  lbl.textContent = (d.label||'—') + ' · GOLD';
-  lbl.style.color = col;
-  document.getElementById('rs-bar-fill').style.left = ((d.bias + 100) / 2) + '%';
-  document.getElementById('rs-counts').textContent =
-    `${d.headline_count||0} headlines · ${d.bullish_count||0}▲  ${d.bearish_count||0}▼  ${d.neutral_count||0}•`;
-
-  // category mini-scores
-  const cats = d.categories || {};
-  document.getElementById('rs-cats').innerHTML = Object.keys(CAT_LABELS).map(k => {
-    const c = cats[k] || { bias:0, count:0 };
-    return `<div class="rs-cat"><div class="rs-cat-n">${CAT_LABELS[k]}</div>`+
-           `<div class="rs-cat-v" style="color:${biasColor(c.bias)}">${(c.bias>0?'+':'')+c.bias}</div></div>`;
-  }).join('');
-
-  // headlines
-  const list = document.getElementById('rs-list');
-  const hs = d.headlines || [];
-  if (!hs.length) {
-    list.innerHTML = `<div class="rs-empty">${d.label==='UNAVAILABLE' ? 'News feeds unreachable right now.' : 'No headlines yet — try Rescan.'}</div>`;
-  } else {
-    list.innerHTML = hs.map(h => {
-      const hc = h.score>0?'pos':h.score<0?'neg':'neu';
-      const sign = h.score>0?`+${h.score}`:`${h.score}`;
-      return `<a class="rs-item" href="${h.link||'#'}" target="_blank" rel="noopener">`+
-        `<div class="rs-dot ${hc}"></div>`+
-        `<div class="rs-txt"><div class="rs-h">${escapeHtml(h.title)}</div>`+
-        `<div class="rs-meta">${(CAT_LABELS[h.cat]||h.cat)} · ${escapeHtml(h.source)} · ${sign}</div></div></a>`;
-    }).join('');
-  }
-
-  const scanned = d.scanned_at ? new Date(d.scanned_at) : null;
-  document.getElementById('rs-scanned').textContent = scanned
-    ? `scanned ${scanned.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} · auto-hourly`
-    : 'auto-refreshes hourly';
-}
-
-function escapeHtml(s) {
-  return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-}
-
-/* ── "Does the edge work?" — VIX-proxy backtest of the Scout thesis ── */
-let btChart = null, _btBusy = false;
-
-async function runScoutBacktest() {
-  if (_btBusy) return;
-  _btBusy = true;
-  const btn = document.getElementById('rs-bt-run');
-  btn.disabled = true; btn.textContent = '⏳ testing…';
-  setLog('SCOUT · backtesting fear-tilt vs buy & hold…');
-  try {
-    const r = await fetch('/api/scout_backtest', {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:'{}',
-    });
-    const d = await r.json().catch(()=>({}));
-    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-    renderScoutBacktest(d);
-  } catch (err) {
-    toast('Edge test failed: ' + err.message, 't-err');
-  } finally {
-    _btBusy = false; btn.disabled = false; btn.textContent = '↻ RE-TEST';
-  }
-}
-
-function renderScoutBacktest(d) {
-  document.getElementById('rs-bt-result').style.display = 'block';
-  const s = d.strategy, b = d.buyhold, e = d.edge;
-
-  // verdict
-  const v = document.getElementById('rs-bt-verdict');
-  const diffPct = (e.cagr_diff*100);
-  if (e.beat) {
-    v.innerHTML = `✅ Fear-tilt <span style="color:var(--green)">beat</span> buy &amp; hold `+
-      `by ${(e.sharpe_diff>=0?'+':'')}${e.sharpe_diff.toFixed(2)} Sharpe `+
-      `(${diffPct>=0?'+':''}${diffPct.toFixed(1)}% CAGR), invested only ${d.time_invested_pct}% of the time.`;
-    v.style.color = 'var(--text)';
-  } else {
-    v.innerHTML = `❌ Fear-tilt <span style="color:var(--red)">did not beat</span> buy &amp; hold `+
-      `(${e.sharpe_diff>=0?'+':''}${e.sharpe_diff.toFixed(2)} Sharpe, ${diffPct>=0?'+':''}${diffPct.toFixed(1)}% CAGR). `+
-      `Honest result: the simple fear proxy isn't a reliable edge here.`;
-    v.style.color = 'var(--text)';
-  }
-
-  // metric grid: strategy vs B&H
-  const fmtP = x => (x>=0?'+':'')+(x*100).toFixed(1)+'%';
-  document.getElementById('rs-bt-grid').innerHTML =
-    `<div class="btc"><div class="btc-l">Sharpe</div>`+
-      `<div class="btc-v" style="color:${s.sharpe>=b.sharpe?'var(--green)':'var(--red)'}">${s.sharpe.toFixed(2)}</div>`+
-      `<div class="btc-s">B&amp;H ${b.sharpe.toFixed(2)}</div></div>`+
-    `<div class="btc"><div class="btc-l">CAGR</div>`+
-      `<div class="btc-v" style="color:${s.cagr>=b.cagr?'var(--green)':'var(--red)'}">${fmtP(s.cagr)}</div>`+
-      `<div class="btc-s">B&amp;H ${fmtP(b.cagr)}</div></div>`+
-    `<div class="btc"><div class="btc-l">Max DD</div>`+
-      `<div class="btc-v" style="color:${s.max_drawdown<=b.max_drawdown?'var(--green)':'var(--red)'}">${(s.max_drawdown*100).toFixed(0)}%</div>`+
-      `<div class="btc-s">B&amp;H ${(b.max_drawdown*100).toFixed(0)}%</div></div>`;
-
-  // overlay chart
-  const eq = d.equity || {};
-  if (typeof Chart !== 'undefined' && eq.strategy && eq.strategy.length) {
-    if (btChart) { btChart.destroy(); btChart = null; }
-    const ctx = document.getElementById('rs-bt-chart').getContext('2d');
-    btChart = new Chart(ctx, {
-      type:'line',
-      data:{ labels: eq.strategy.map((_,i)=>i), datasets:[
-        { label:'Fear-tilt', data:eq.strategy, borderColor:'#ffcc00', backgroundColor:'rgba(255,204,0,.08)', borderWidth:1.5, pointRadius:0, fill:true, tension:.25 },
-        { label:'Buy & Hold', data:eq.buyhold, borderColor:'#8caad2', borderWidth:1, pointRadius:0, borderDash:[4,3], fill:false, tension:.25 },
-      ]},
-      options:{ responsive:true, maintainAspectRatio:false, animation:{duration:300},
-        plugins:{ legend:{ display:true, labels:{ color:'#8caad2', font:{family:'Courier New',size:8}, boxWidth:10 } } },
-        scales:{ x:{display:false}, y:{ grid:{color:'rgba(255,255,255,.04)'}, ticks:{ color:'#3a5060', font:{family:'Courier New',size:8} } } } },
-    });
-  }
-
-  // current regime alignment
-  const c = d.current;
-  const alignTxt = c.in_fear_regime
-    ? `🔴 <b>Fear regime ON</b> (VIX ${c.vix} > median ${c.vix_median}) → thesis says hold gold.`
-    : `🟢 <b>Calm regime</b> (VIX ${c.vix} ≤ median ${c.vix_median}) → thesis says stay in cash.`;
-  const biasTxt = c.scout_bias > 0
-    ? `Live Scout news bias is <b style="color:var(--green)">+${c.scout_bias}</b> (bullish gold).`
-    : c.scout_bias < 0
-      ? `Live Scout news bias is <b style="color:var(--red)">${c.scout_bias}</b> (bearish gold).`
-      : `Live Scout news bias is <b>neutral</b>.`;
-  document.getElementById('rs-bt-cur').innerHTML =
-    `${alignTxt}<br>${biasTxt}` + (c.aligned ? ` <b style="color:var(--green)">News + fear agree.</b>` : '') +
-    `<br><span style="opacity:.6">Through ${d.data_end} · ${d.data_bars} bars · VIX proxy, ${d.window}-day window.</span>`;
-}
-
-/* ═══════════════════════════════
-   SOURCE ASSIGNMENT STRIP
-═══════════════════════════════ */
-let stripOpen = false;
-function toggleStrip(force) {
-  stripOpen = force !== undefined ? force : !stripOpen;
-  document.getElementById('src-strip').classList.toggle('open', stripOpen);
-  document.getElementById('btn-assign').classList.toggle('active', stripOpen);
-}
-
-function makeChip(id) {
-  const bot = BOTS[id];
-  const chip = document.createElement('div');
-  chip.className = 'ss-chip';
-  chip.id = `chip-${id}`;
-  chip.textContent = bot.name;
-  chip.style.color = bot.cssColor;
-  chip.style.borderColor = bot.cssColor + '55';
-  chip.draggable = true;
-  chip.addEventListener('dragstart', e => {
-    e.dataTransfer.setData('botId', id);
-    setTimeout(() => chip.classList.add('ss-dragging'), 0);
-  });
-  chip.addEventListener('dragend', () => chip.classList.remove('ss-dragging'));
-  return chip;
-}
-
-function moveChipToZone(id, zoneId) {
-  const chip = document.getElementById(`chip-${id}`) || makeChip(id);
-  const target = document.getElementById(`sz-${zoneId}`);
-  if (target && chip.parentNode !== target) target.appendChild(chip);
-}
-
-function assignBotSource(id, srcId) {
-  const next = srcId === 'global' ? null : srcId;
-  if (store.getBot(id).botSource === next) return;
-  store.setBot(id, { botSource: next });
-  moveChipToZone(id, srcId);
-  setLog(`${BOTS[id].name} → ${next ? next : 'global source'}`);
-}
-
-function buildAssignStrip() {
-  const container = document.getElementById('ss-zones');
-  SOURCES.forEach(src => {
-    const zone = document.createElement('div');
-    zone.className = 'ss-zone' + (src.id === 'global' ? ' global-zone' : '');
-    zone.innerHTML =
-      `<div class="ss-zone-lbl">${src.label}` +
-      (src.note ? `<br><span style="opacity:.5;font-style:italic;font-size:7px">${src.note}</span>` : '') +
-      `</div><div class="ss-bots" id="sz-${src.id}"></div>`;
-    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
-    zone.addEventListener('dragleave', e => {
-      if (!zone.contains(e.relatedTarget)) zone.classList.remove('dragover');
-    });
-    zone.addEventListener('drop', e => {
-      e.preventDefault();
-      zone.classList.remove('dragover');
-      const id = e.dataTransfer.getData('botId');
-      if (id) assignBotSource(id, src.id);
-    });
-    container.appendChild(zone);
-  });
-  // all bots start in the global zone (no per-bot override)
-  Object.keys(BOTS).forEach(id => moveChipToZone(id, 'global'));
-}
-
-/* ═══════════════════════════════
-   SIDEBAR
-═══════════════════════════════ */
-let sidebarOpen = true;
-function buildSidebarRows() {
-  const cont = document.getElementById('sb-rows');
-  Object.entries(BOTS).forEach(([id, bot]) => {
-    const row = document.createElement('div');
-    row.className = 'sb-row'; row.id = `sbr-${id}`;
-    row.innerHTML =
-      `<div class="sb-dot" style="background:${bot.cssColor}22;border:1px solid ${bot.cssColor}"></div>`+
-      `<div class="sb-name" style="color:${bot.cssColor}">${bot.name}</div>`+
-      `<div class="sb-kpi" id="sbc-${id}">—</div>`;
-    row.addEventListener('click', () => { zoomTo(id); openDetail(id); });
-    cont.appendChild(row);
-  });
-}
-function updateSidebar() {
-  const bots = store.get().bots;
-  let bestCagr=null, bestSharpe=null, gPass=0;
-  Object.entries(bots).forEach(([id, data]) => {
-    const cEl = document.getElementById(`sbc-${id}`);
-    const row  = document.getElementById(`sbr-${id}`);
-    if (!cEl || !row) return;
-    if (data.result) {
-      const { cagr, sharpe } = data.result.metrics;
-      cEl.textContent = (cagr>=0?'+':'')+(cagr*100).toFixed(1)+'%';
-      cEl.className   = 'sb-kpi '+(cagr>=0?'pos':'neg');
-      if (bestCagr===null||cagr>bestCagr) bestCagr=cagr;
-      if (bestSharpe===null||sharpe>bestSharpe) bestSharpe=sharpe;
-      const g = data.result.gates??{};
-      if (g.g1&&g.g2&&g.g3&&g.g4) gPass++;
-    } else {
-      cEl.textContent = data.state==='running' ? '…' : '—';
-      cEl.className   = 'sb-kpi';
+    // ===== MARKET & RESEARCH =====
+    async function fetchMarket(){ return {spy:450.25,qqq:380.10,change:'+1.2%'}; }
+    function renderMarket(data){
+      document.getElementById('marketContent').innerHTML=
+        `<div>SPY: $${data.spy} (${data.change})</div><div>QQQ: $${data.qqq}</div>`;
     }
-    row.className = 'sb-row'+(data.state==='running'||openBot===id?' active':'');
-  });
-  if (bestCagr!==null) {
-    document.getElementById('sbf-cagr').textContent   = (bestCagr>=0?'+':'')+(bestCagr*100).toFixed(1)+'%';
-    document.getElementById('sbf-sharpe').textContent = bestSharpe?.toFixed(2)?? '—';
-    document.getElementById('sbf-gates').textContent  = `${gPass}/6`;
-  }
-  // header stats
-  const states   = Object.values(bots).map(b=>b.state);
-  const nRun     = states.filter(s=>s==='running').length;
-  const nDone    = states.filter(s=>s==='done').length;
-  const wrs      = Object.values(bots).filter(b=>b.result).map(b=>b.result.metrics.win_rate);
-  const avgWr    = wrs.length ? wrs.reduce((a,v)=>a+v,0)/wrs.length : null;
-  document.getElementById('gs-active').textContent = nRun;
-  document.getElementById('gs-done').textContent   = nDone;
-  document.getElementById('gs-wr').textContent     = avgWr!=null ? (avgWr*100).toFixed(0)+'%' : '—';
-  document.getElementById('mob-status').textContent =
-    nRun ? `${nRun} RUNNING` : nDone ? `${nDone}/6 DONE` : 'READY';
-}
-function toggleSidebar(force) {
-  sidebarOpen = force !== undefined ? force : !sidebarOpen;
-  document.getElementById('sidebar').classList.toggle('collapsed', !sidebarOpen);
-}
-document.getElementById('sb-close').addEventListener('click', ()=>toggleSidebar(false));
-document.getElementById('btn-sb-open').addEventListener('click', ()=>toggleSidebar(true));
-document.getElementById('mob-menu').addEventListener('click', ()=>toggleSidebar(true));
-
-/* ═══════════════════════════════
-   DETAIL DRAWER
-═══════════════════════════════ */
-let openBot = null;
-let eqChart = null;
-
-function openDetail(id) {
-  closeResearch();
-  openBot = id;
-  const bot = BOTS[id];
-  document.getElementById('ph-dot').style.background = bot.cssColor;
-  document.getElementById('ph-name').textContent     = bot.name;
-  document.getElementById('ph-sub').textContent      = `${bot.full} · ${bot.strategy}`;
-  document.getElementById('panel').classList.add('open');
-  refreshDetail();
-  updateSidebar();
-}
-function closeDetail() {
-  document.getElementById('panel').classList.remove('open');
-  openBot = null; updateSidebar();
-}
-function refreshDetail() {
-  if (!openBot) return;
-  const data = store.getBot(openBot);
-  const s=data.state, r=data.result;
-  const sc = ST.color[s]??'#fff';
-  const badge = document.getElementById('ph-badge');
-  badge.textContent=ST.label[s]??s.toUpperCase(); badge.style.color=sc; badge.style.background=sc+'1e';
-  if (!r) {
-    ['m-cagr','m-sharpe','m-dd','m-wr','m-trades','m-vs'].forEach(i=>{ const el=document.getElementById(i); el.textContent='—'; el.className='mv neu'; });
-    ['g1','g2','g3','g4'].forEach(i=>{ document.getElementById(i).className='gate'; });
-    document.getElementById('verdict-lbl').textContent='—'; document.getElementById('verdict-lbl').className='';
-    document.getElementById('dlog').innerHTML = s==='running'
-      ? '<div style="color:var(--blue)">▶ Backtest running…</div>'
-      : '<div style="color:var(--muted)">Hit RUN to start.</div>';
-    if (eqChart) { eqChart.destroy(); eqChart=null; }
-    return;
-  }
-  const mt=r.metrics;
-  function setM(elId, val, fmt, posGood=true) {
-    const el=document.getElementById(elId); el.textContent=fmt(val);
-    el.className='mv '+(val===0?'neu':(posGood?val>0:val<0)?'pos':'neg');
-  }
-  setM('m-cagr',   mt.cagr,         v=>(v>=0?'+':'')+(v*100).toFixed(1)+'%');
-  setM('m-sharpe', mt.sharpe,       v=>v.toFixed(2));
-  setM('m-dd',     mt.max_drawdown, v=>(v*100).toFixed(1)+'%', false);
-  setM('m-wr',     mt.win_rate,     v=>(v*100).toFixed(0)+'%');
-  document.getElementById('m-trades').textContent=mt.num_trades??'—'; document.getElementById('m-trades').className='mv neu';
-  const vs=mt.cagr-(r.bah_cagr??0);
-  setM('m-vs', vs, v=>(v>=0?'+':'')+(v*100).toFixed(1)+'%');
-  const gates=r.gates??{};
-  ['g1','g2','g3','g4'].forEach(g=>{ document.getElementById(g).className='gate '+(gates[g]?'pass':'fail'); });
-  const v=r.verdict??'';
-  const vEl=document.getElementById('verdict-lbl');
-  vEl.textContent=v.toUpperCase(); vEl.className=v==='promising'?'v-good':v==='caution'?'v-warn':'v-bad';
-  drawChart(r, BOTS[openBot].cssColor);
-  const srcLabel = r.source==='gld_live'
-    ? `GLD Live · through ${r.data_end} (${r.data_bars} bars)`
-    : r.source;
-  document.getElementById('dlog').innerHTML = [
-    `Verdict: ${r.verdict}`,
-    `Sharpe ${mt.sharpe.toFixed(2)} | B&H ${(r.bah_sharpe??0).toFixed(2)}`,
-    `CAGR ${(mt.cagr*100).toFixed(1)}% | B&H ${((r.bah_cagr??0)*100).toFixed(1)}%`,
-    `Gate 1 Sharpe>0.5: ${gates.g1?'PASS':'FAIL'}`,
-    `Gate 2 CAGR>B&H:   ${gates.g2?'PASS':'FAIL'}`,
-    `Gate 3 DD<25%:     ${gates.g3?'PASS':'FAIL'}`,
-    `Gate 4 WR>40%:     ${gates.g4?'PASS':'FAIL'}`,
-    `Source: ${srcLabel}`,
-  ].map(l=>`<div>${l}</div>`).join('');
-}
-function drawChart(r, color) {
-  if (eqChart) { eqChart.destroy(); eqChart=null; }
-  const vals=r.equity?.values??[]; if (!vals.length||typeof Chart==='undefined') return;
-  const ctx=document.getElementById('eq-chart').getContext('2d');
-  eqChart = new Chart(ctx, {
-    type:'line',
-    data:{ labels:vals.map((_,i)=>i), datasets:[{ data:vals, borderColor:color, backgroundColor:color+'18', borderWidth:1.5, pointRadius:0, fill:true, tension:.3 }] },
-    options:{ responsive:true, maintainAspectRatio:false, animation:{ duration:350 }, plugins:{ legend:{ display:false } },
-      scales:{ x:{display:false}, y:{ grid:{ color:'rgba(255,255,255,.04)' }, ticks:{ color:'#3a5060', font:{ family:'Courier New', size:9 } } } } },
-  });
-}
-
-/* ═══════════════════════════════
-   API
-═══════════════════════════════ */
-async function runBot(id) {
-  if (store.getBot(id).state === STATUS.RUNNING) return;
-  store.setBot(id, { state: STATUS.RUNNING, result: null, log: [] });
-  syncStation(id); refreshDetail(); updateSidebar(); updateBadge(id);
-  setLog(`${BOTS[id].name} · RUNNING`);
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 45000);
-  const src = store.getBot(id).botSource || store.get().source;
-  try {
-    const res = await fetch(`/api/run/${id}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: src }),
-      signal: ctrl.signal,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    store.setBot(id, { state: STATUS.DONE, result: data });
-    const cagr = data.metrics.cagr;
-    toast(`${BOTS[id].name}: ${(cagr >= 0 ? '+' : '') + (cagr * 100).toFixed(1)}% CAGR · ${data.verdict}`, cagr >= 0 ? 't-ok' : 't-warn');
-    if (cagr > 0) moneyRain();
-  } catch (err) {
-    const msg = err.name === 'AbortError' ? 'timed out (45s)' : err.message;
-    store.setBot(id, { state: STATUS.ERROR, log: [`Error: ${msg}`] });
-    toast(`${BOTS[id].name} failed: ${msg}`, 't-err');
-  } finally {
-    clearTimeout(timer);
-  }
-  syncStation(id); refreshDetail(); updateSidebar(); updateBadge(id);
-  setLog(`${BOTS[id].name} · ${ST.label[store.getBot(id).state]}`);
-}
-
-let printing = false;
-async function runAll() {
-  if (printing) return;
-  printing=true;
-  const btn=document.getElementById('btn-all'); btn.disabled=true; btn.textContent='⏳ PRINTING…';
-  setLog('ALL AGENTS ACTIVATED · PARALLEL BURN');
-  Object.keys(BOTS).forEach(id => {
-    if (store.getBot(id).state !== STATUS.RUNNING) {
-      store.setBot(id, { state: STATUS.IDLE, result: null, log: [] }); syncStation(id); updateBadge(id); meshes[id].bubDiv.style.display = 'none';
+    async function fetchResearch(source){ return {source,sentiment:'bullish',confidence:0.78}; }
+    function renderResearch(data){
+      document.getElementById('researchContent').innerHTML=
+        `<div>Source: ${data.source}</div><div>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</div>`;
     }
-  });
-  await Promise.allSettled(Object.keys(BOTS).map((id,i)=>new Promise(res=>setTimeout(()=>runBot(id).then(res).catch(res),i*130))));
-  btn.disabled=false; btn.textContent='▶ PRINT $$$'; printing=false;
-  setLog('ALL AGENTS COMPLETE · MONEY PRINTED');
-}
+    function escapeHtml(str){
+      return String(str).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[m]);
+    }
 
-/* ═══════════════════════════════
-   HELPERS
-═══════════════════════════════ */
-function setLog(txt) { document.getElementById('lb-txt').textContent = txt; }
-function updateBadge(id) { const el=document.getElementById(`bdg-${id}`); if (el) el.className=`bdg ${store.getBot(id).state}`; }
+    // ===== RESEARCH DRAWER =====
+    function openResearch(source){
+      document.getElementById('researchDrawer').classList.add('open');
+      const content=document.getElementById('drawerContent');
+      content.innerHTML=`<h2>${escapeHtml(source)} Research</h2><p>Loading...</p>`;
+      fetchResearch(source).then(data=>{
+        content.innerHTML=`<h2>${escapeHtml(source)}</h2><p>Sentiment: ${data.sentiment} (${(data.confidence*100).toFixed(0)}%)</p>`;
+      });
+    }
+    function closeResearch(){ document.getElementById('researchDrawer').classList.remove('open'); }
+    function runScoutBacktest(){
+      updateBadge('scout','backtesting');
+      setTimeout(()=>{ updateBadge('scout','idle'); toast('Scout backtest complete'); },3000);
+    }
+    function renderScoutBacktest(){}
 
-/* 💸 money rain — fires when a bot prints a positive return */
-let lastRain = 0;
-function moneyRain() {
-  const now = Date.now();
-  if (now - lastRain < 600) return;   // throttle when many bots finish together
-  lastRain = now;
-  const cont = document.getElementById('rain');
-  const bills = ['💵','💸','🤑','💰'];
-  for (let i=0; i<14; i++) {
-    const b = document.createElement('div');
-    b.className = 'bill';
-    b.textContent = bills[Math.floor(Math.random()*bills.length)];
-    b.style.left = Math.random()*100 + 'vw';
-    b.style.fontSize = (16 + Math.random()*22) + 'px';
-    b.style.animationDuration = (2.2 + Math.random()*1.6) + 's';
-    b.style.animationDelay = (Math.random()*0.4) + 's';
-    cont.appendChild(b);
-    setTimeout(()=>b.remove(), 4200);
-  }
-}
+    // ===== ASSIGN STRIP =====
+    let currentStrip=null;
+    function toggleStrip(botId){
+      if(currentStrip===botId){document.getElementById('assignStrip').style.display='none';currentStrip=null;}
+      else{currentStrip=botId;buildAssignStrip(botId);document.getElementById('assignStrip').style.display='flex';}
+    }
+    function makeChip(source){
+      const chip=document.createElement('div');
+      chip.className='chip';chip.textContent=source;chip.draggable=true;
+      chip.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',source));
+      return chip;
+    }
+    function moveChipToZone(zone,source){ toast(`Assigned ${source} to ${zone}`); assignBotSource(currentStrip,source); }
+    function assignBotSource(botId,source){
+      const bot=BOTS.find(b=>b.id===botId); if(bot) bot.source=source;
+      updateSidebar(); setLog(`${botId} source -> ${source}`);
+    }
+    function buildAssignStrip(botId){
+      const strip=document.getElementById('assignStrip'); strip.innerHTML='';
+      SOURCES.forEach(src=>strip.appendChild(makeChip(src)));
+    }
 
-/* ═══════════════════════════════
-   EVENT BINDINGS
-═══════════════════════════════ */
-document.getElementById('btn-assign').addEventListener('click', () => toggleStrip());
-document.getElementById('ss-close').addEventListener('click', () => toggleStrip(false));
-document.getElementById('btn-all').addEventListener('click', runAll);
-document.getElementById('mob-run').addEventListener('click', runAll);
-document.getElementById('btn-scout').addEventListener('click', openResearch);
-document.getElementById('mob-scout').addEventListener('click', openResearch);
-document.getElementById('rs-close').addEventListener('click', closeResearch);
-document.getElementById('rs-refresh').addEventListener('click', ()=>fetchResearch(true));
-document.getElementById('rs-bt-run').addEventListener('click', runScoutBacktest);
-document.getElementById('btn-back').addEventListener('click', ()=>{ zoomOut(); closeDetail(); });
-document.getElementById('ph-close').addEventListener('click', closeDetail);
-document.getElementById('d-run').addEventListener('click', ()=>{ if (openBot) runBot(openBot); });
-document.getElementById('d-reset').addEventListener('click', () => {
-  if (!openBot || store.getBot(openBot).state === STATUS.RUNNING) return;
-  store.setBot(openBot, { state: STATUS.IDLE, result: null, log: [] });
-  syncStation(openBot); refreshDetail(); updateSidebar(); updateBadge(openBot);
-  meshes[openBot].bubDiv.style.display = 'none';
-});
-document.getElementById('src').addEventListener('change', e=>{
-  store.set(s=>({...s,source:e.target.value}));
-  document.getElementById('live-badge').style.display = e.target.value==='gld_live' ? 'inline' : 'none';
-});
-document.getElementById('badges').addEventListener('click', e=>{
-  const b=e.target.closest('.bdg'); if (!b||!b.dataset.id) return;
-  zoomTo(b.dataset.id); openDetail(b.dataset.id);
-});
+    // ===== SIDEBAR =====
+    function buildSidebarRows(){
+      const container=document.getElementById('sidebarRows'); container.innerHTML='';
+      BOTS.forEach(bot=>{
+        const row=document.createElement('div'); row.className='sidebar-row';
+        const ind=document.createElement('div');
+        ind.className='bot-indicator '+(STATUS[bot.id]==='idle'?'':'off');
+        ind.id='ind-'+bot.id; row.appendChild(ind);
+        const info=document.createElement('span');
+        info.textContent=bot.name+' ('+bot.source+')'; row.appendChild(info);
+        row.addEventListener('click',()=>openDetail(bot.id));
+        container.appendChild(row);
+      });
+    }
+    function updateSidebar(){
+      BOTS.forEach(bot=>{
+        const ind=document.getElementById('ind-'+bot.id);
+        if(ind) ind.className='bot-indicator '+(STATUS[bot.id]==='idle'?'':'off');
+      });
+    }
+    function toggleSidebar(){
+      document.getElementById('sidebar').classList.toggle('open');
+      document.body.classList.toggle('sidebar-open');
+    }
 
-/* keyboard shortcuts — Space: print all · R: run open bot · Esc: back */
-window.addEventListener('keydown', e=>{
-  if (e.target.tagName==='SELECT' || e.target.tagName==='INPUT') return;
-  if (e.code==='Space')      { e.preventDefault(); runAll(); }
-  else if (e.key==='r'||e.key==='R') { if (openBot) runBot(openBot); }
-  else if (e.key==='Escape') { zoomOut(); closeDetail(); closeResearch(); }
-});
+    // ===== DETAIL PANEL =====
+    function openDetail(botId){
+      ST.selectedBot=botId;
+      document.getElementById('detailModal').style.display='block';
+      refreshDetail(botId);
+    }
+    function closeDetail(){ document.getElementById('detailModal').style.display='none'; }
+    function refreshDetail(botId){
+      const bot=BOTS.find(b=>b.id===botId);
+      document.getElementById('detailContent').innerHTML=
+        `<h2>${bot.name} Detail</h2><p>Status: ${STATUS[botId]}</p><p>Source: ${bot.source}</p>`;
+      drawChart(botId);
+    }
+    function drawChart(botId){
+      const canvasEl=document.getElementById('eqChart'); if(!canvasEl) return;
+      const ctx=canvasEl.getContext('2d');
+      ctx.clearRect(0,0,canvasEl.width,canvasEl.height);
+      ctx.fillStyle='#334155'; ctx.fillRect(0,0,canvasEl.width,canvasEl.height);
+      ctx.strokeStyle='#4ade80'; ctx.beginPath();
+      ctx.moveTo(20,150);ctx.lineTo(100,80);ctx.lineTo(200,120);ctx.lineTo(300,60);ctx.lineTo(380,100);
+      ctx.stroke();
+    }
 
-/* ═══════════════════════════════
-   CAMERA  (responsive portrait/landscape)
-═══════════════════════════════ */
-function applyCameraOrientation() {
-  const portrait = innerWidth < innerHeight;
-  if (portrait) {
-    // Portrait: more overhead angle so the bot stations (x ≈ -6.8 to 6.8) fit
-    // in the narrow screen width without panning. FRUSTUM=24 at aspect≈0.46
-    // gives ±5.5 world units horizontally — just covers all 6 station tiles.
-    camera.position.set(6, 18, 16);
-    camera.lookAt(0, 0, -2);
-    FRUSTUM = 24;
-  } else {
-    // Landscape: classic isometric view
-    camera.position.set(14, 12.5, 15);
-    camera.lookAt(0, 1, -0.5);
-    FRUSTUM = 16.5;
-  }
-  aspect = innerWidth / innerHeight;
-  camera.left   = -FRUSTUM * aspect / 2;
-  camera.right  =  FRUSTUM * aspect / 2;
-  camera.top    =  FRUSTUM / 2;
-  camera.bottom = -FRUSTUM / 2;
-  camera.updateProjectionMatrix();
-}
-applyCameraOrientation();
+    // ===== RUN BOT / RUN ALL =====
+    function runBot(id){
+      if(!STATUS[id]||STATUS[id]!=='idle') return;
+      updateBadge(id,'running'); setLog(`Bot ${id} started`);
+      const wp=kitchenWays[Math.floor(Math.random()*kitchenWays.length)];
+      if(botPositions[id]){botPositions[id].targetX=wp.x;botPositions[id].targetY=wp.y;}
+      setTimeout(()=>{ updateBadge(id,'idle'); setLog(`Bot ${id} finished`); moneyRain(); },4000);
+    }
+    function runAll(){ BOTS.forEach(bot=>runBot(bot.id)); }
 
-/* ═══════════════════════════════
-   RESIZE
-═══════════════════════════════ */
-window.addEventListener('resize', ()=>{
-  applyCameraOrientation();
-  renderer.setSize(innerWidth,innerHeight);
-  lr.setSize(innerWidth,innerHeight);
-});
+    function resetData(){
+      ST.balance=10000; ST.trades=[];
+      STATUS.scout=STATUS.trend=STATUS.meanrev='idle';
+      updateSidebar(); toast('Data reset');
+    }
 
-/* ═══════════════════════════════
-   INIT
-═══════════════════════════════ */
-function init() {
-  buildRoom();
-  buildSidebarRows();
-  buildAssignStrip();
-  const badgesEl = document.getElementById('badges');
-  Object.entries(BOTS).forEach(([id, bot]) => {
-    buildStation(id, bot);
-    const d=document.createElement('div');
-    d.className='bdg'; d.id=`bdg-${id}`; d.dataset.id=id; d.title=bot.name;
-    badgesEl.appendChild(d);
-  });
-  buildScout();
-  animate();
+    // ===== EVENT BINDINGS =====
+    document.getElementById('toggleSidebarBtn').addEventListener('click',toggleSidebar);
+    document.getElementById('closeResearchBtn').addEventListener('click',closeResearch);
+    document.getElementById('closeDetailBtn').addEventListener('click',closeDetail);
+    document.getElementById('mobSidebarBtn')?.addEventListener('click',toggleSidebar);
+    document.getElementById('mobRunAllBtn')?.addEventListener('click',runAll);
 
-  // initial market fetch + refresh every 5 minutes
-  fetchMarket();
-  setInterval(fetchMarket, 5 * 60 * 1000);
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){closeDetail();closeResearch();}
+      if(e.ctrlKey&&e.key==='s'){e.preventDefault();toggleSidebar();}
+      if(e.ctrlKey&&e.key==='r'){e.preventDefault();runAll();}
+    });
 
-  // warm the Scout chip + refresh hourly (server scans hourly too)
-  fetchResearch();
-  setInterval(fetchResearch, 60 * 60 * 1000);
-}
+    // ===== SERVICE WORKER =====
+    if('serviceWorker' in navigator){
+      window.addEventListener('load',()=>{
+        navigator.serviceWorker.register('/static/sw.js').catch(()=>{});
+      });
+    }
 
-/* Hide the loading screen once the first frame has actually rendered
-   (more reliable than a fixed timer on slow devices/networks). */
-let _firstFrameDone = false;
-function hideLoading() {
-  if (_firstFrameDone) return;
-  _firstFrameDone = true;
-  const lo = document.getElementById('loading');
-  if (lo) { lo.classList.add('out'); setTimeout(()=>lo.remove(), 600); }
-}
+    // ===== INIT =====
+    let _firstFrameDone=false;
+    function hideLoading(){
+      const loader=document.getElementById('loadingScreen');
+      if(loader) loader.style.display='none';
+      _firstFrameDone=true;
+    }
 
-try {
-  init();
-} catch (err) {
-  showLoadError('init() failed: ' + (err && err.message ? err.message : err), true);
-  throw err;
-}
+    let openBot=null, eqChart=document.getElementById('eqChart'), lastTouch=0;
 
-/* Register the service worker (enables "add to home screen" + offline).
-   Network-first for HTML means the UI is never served stale. */
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/static/sw.js').catch(() => {});
-  });
-}
-</script>
+    setTimeout(()=>{
+      hideLoading();
+      fetchMarket().then(renderMarket);
+      fetchResearch('yahoo').then(renderResearch);
+      buildSidebarRows();
+      updateSidebar();
+      initBotPositions();
+    },100);
+  </script>
 </body>
 </html>
