@@ -19,7 +19,7 @@
       --sidebar-w: 220px;
       --detail-w:  288px;
       --topbar-h:  44px;
-      --term-h:    172px;
+      --term-h:    112px;
       --blue:   #3b82f6;
       --green:  #22c55e;
       --orange: #f97316;
@@ -302,7 +302,7 @@
       #sidebar, #detail { display: none; }
     }
     @media (max-width: 600px) {
-      :root { --term-h: 120px; }
+      :root { --term-h: 80px; }
       .tc:nth-child(n+3) { display: none; }
     }
   </style>
@@ -639,10 +639,10 @@
     scene.fog = new THREE.Fog(0xf4f2ef, 26, 46);
 
     // Camera — true isometric orthographic
-    const d = 6, asp = W / H;
+    const d = 4.6, asp = W / H;
     camera = new THREE.OrthographicCamera(-d * asp, d * asp, d, -d, 0.01, 100);
     camera.position.set(10, 10, 10);
-    camera.lookAt(0, 0, 0);
+    camera.lookAt(0, 0.3, -1);
 
     // Lights — hemisphere sky/ground + soft key + fill
     const hemi = new THREE.HemisphereLight(0xe8f4ff, 0xf0ece4, 0.72);
@@ -1053,7 +1053,7 @@
     const wrap = document.getElementById('scene-wrap');
     const W = wrap.clientWidth, H = wrap.clientHeight;
     renderer.setSize(W, H);
-    const d = 6, asp = W / H;
+    const d = 4.6, asp = W / H;
     camera.left = -d * asp; camera.right = d * asp;
     camera.top = d; camera.bottom = -d;
     camera.updateProjectionMatrix();
