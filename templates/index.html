@@ -11,6 +11,7 @@
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <title>TradeLab — Agent Workspace</title>
+  <script src="/static/agent-roles.js"></script>
   <script src="/static/news-sentiment-engine.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
@@ -465,7 +466,7 @@
 
   <!-- RESEARCH DRAWER -->
   <div id="research-drawer" style="
-    position:fixed; top:var(--topbar-h); right:-420px; width:400px; bottom:var(--term-h);
+    position:fixed; top:var(--topbar-h); right:-105vw; width:min(400px,100vw); bottom:var(--term-h);
     background:#fff; border-left:1px solid var(--border); transition:right 0.3s; z-index:300;
     overflow-y:auto; box-shadow:-4px 0 16px rgba(0,0,0,0.06);">
     <div style="position:sticky;top:0;background:#fff;border-bottom:1px solid var(--border);padding:14px 16px;display:flex;align-items:center;gap:10px;">
@@ -641,10 +642,10 @@
     renderer.setSize(W, H);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0xf4f2ef, 1);
+    renderer.setClearColor(0xf2ede6, 1);
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xf4f2ef, 26, 46);
+    scene.fog = new THREE.Fog(0xf2ede6, 22, 42);
 
     // Camera — true isometric orthographic
     const d = 4.6, asp = W / H;
@@ -652,19 +653,22 @@
     camera.position.set(10, 10, 10);
     camera.lookAt(0, 0.3, -1);
 
-    // Lights — hemisphere sky/ground + soft key + fill
-    const hemi = new THREE.HemisphereLight(0xe8f4ff, 0xf0ece4, 0.72);
+    // Lights — warm studio: hemisphere + golden key + cool fill + interior warmth
+    const hemi = new THREE.HemisphereLight(0xfff4e0, 0xe8d8b8, 0.62);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff5e8, 1.08);
-    sun.position.set(-5, 14, 7);
+    const sun = new THREE.DirectionalLight(0xffe8b0, 1.18);
+    sun.position.set(-6, 16, 8);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 2048; sun.shadow.mapSize.height = 2048;
     sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 50;
     sun.shadow.camera.left = -9; sun.shadow.camera.right = 9;
     sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -9;
-    sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
+    sun.shadow.radius = 5; sun.shadow.bias = -0.0005;
+    // Warm interior fill — the "studio lamp" glow SAMS has
+    const warmFill = new THREE.PointLight(0xffcc70, 0.55, 18);
+    warmFill.position.set(0, 4.5, 0); scene.add(warmFill);
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0xd0e8ff, 0.42);
+    const fill = new THREE.DirectionalLight(0xffeedd, 0.32);
     fill.position.set(6, 5, -4);
     scene.add(fill);
 
@@ -707,13 +711,13 @@
     // ── FLOOR — warm white, no grid ────────────────────────────────────────
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 14),
-      new THREE.MeshStandardMaterial({ color: 0xf7f5f2, roughness: 0.28, metalness: 0.0 })
+      new THREE.MeshStandardMaterial({ color: 0xf0e8d8, roughness: 0.18, metalness: 0.04 })
     );
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     scene.add(floor);
 
-    // ── WALLS — pure white, taller ─────────────────────────────────────────
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0 });
+    // ── WALLS — warm cream, Apple-esque ───────────────────────────────────
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xfaf6f0, roughness: 0.75, metalness: 0 });
     const wN = new THREE.Mesh(new THREE.BoxGeometry(12, 3.2, 0.08), wallMat);
     wN.position.set(0, 1.6, -5); wN.receiveShadow = true; scene.add(wN);
     const wW = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.2, 12), wallMat.clone());
@@ -893,10 +897,10 @@
       const home = NAV_NODES['desk_' + id];
 
       // ── Desk surface ──────────────────────────────────────────────────────
-      const desk = addBox(1.48, 0.07, 0.92, 0xd4a870, home[0], 0.56, home[2] + 0.08);
-      desk.material.roughness = 0.45; desk.material.metalness = 0.05;
+      const desk = addBox(1.48, 0.07, 0.92, 0x8c5c2a, home[0], 0.56, home[2] + 0.08);
+      desk.material.roughness = 0.38; desk.material.metalness = 0.06;
       // Desk drawers front
-      addBox(0.46, 0.52, 0.08, 0xc89860, home[0] + 0.42, 0.28, home[2] + 0.5);
+      addBox(0.46, 0.52, 0.08, 0x7a4f22, home[0] + 0.42, 0.28, home[2] + 0.5);
       // Desk leg (single pedestal look)
       addBox(0.08, 0.56, 0.08, 0xe0d8cc, home[0] - 0.5, 0.28, home[2] + 0.45);
 
@@ -935,8 +939,8 @@
       scene.add(group);
 
       const bodyMat = new THREE.MeshStandardMaterial({
-        color: col, roughness: 0.20, metalness: 0.16,
-        emissive: col, emissiveIntensity: 0.06
+        color: col, roughness: 0.15, metalness: 0.22,
+        emissive: col, emissiveIntensity: 0.12
       });
 
       // ── BODY — near-spherical egg (the SAMS proportion) ───────────────────
@@ -1555,7 +1559,7 @@
     if (!rdLoaded) { rdLoaded = true; loadResearch(); }
   }
   function closeResearch() {
-    document.getElementById('research-drawer').style.right = '-420px';
+    document.getElementById('research-drawer').style.right = '-105vw';
   }
 
   async function loadResearch() {
