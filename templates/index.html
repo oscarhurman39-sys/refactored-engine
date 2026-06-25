@@ -633,10 +633,10 @@
     renderer.setSize(W, H);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0xeef0f4, 1);
+    renderer.setClearColor(0xf4f2ef, 1);
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xeef0f4, 18, 32);
+    scene.fog = new THREE.Fog(0xf4f2ef, 26, 46);
 
     // Camera — true isometric orthographic
     const d = 6, asp = W / H;
@@ -696,93 +696,163 @@
   ];
 
   function buildRoom() {
-    // Floor
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f6, roughness: 0.88, metalness: 0 });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), floorMat);
+    // ── FLOOR — warm white, no grid ────────────────────────────────────────
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 14),
+      new THREE.MeshStandardMaterial({ color: 0xf7f5f2, roughness: 0.28, metalness: 0.0 })
+    );
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     scene.add(floor);
-    const grid = new THREE.GridHelper(10, 10, 0xd1d5db, 0xe2e5ea);
-    grid.position.y = 0.001; scene.add(grid);
 
-    // Walls
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fb, roughness: 0.85, metalness: 0 });
-    const wN = new THREE.Mesh(new THREE.BoxGeometry(12, 2.6, 0.1), wallMat);
-    wN.position.set(0, 1.3, -5); wN.receiveShadow = true; scene.add(wN);
-    const wW = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.6, 12), wallMat.clone());
-    wW.position.set(-5, 1.3, 0); wW.receiveShadow = true; scene.add(wW);
+    // ── WALLS — pure white, taller ─────────────────────────────────────────
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0 });
+    const wN = new THREE.Mesh(new THREE.BoxGeometry(12, 3.2, 0.08), wallMat);
+    wN.position.set(0, 1.6, -5); wN.receiveShadow = true; scene.add(wN);
+    const wW = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.2, 12), wallMat.clone());
+    wW.position.set(-5, 1.6, 0); wW.receiveShadow = true; scene.add(wW);
 
-    // ── VAULT (north-west corner) ─────────────────────────────────────────
-    const vaultBody = addBox(1.1, 1.2, 0.7, 0xb0b8c4, -3.8, 0.6, -4.4);
-    vaultBody.material.metalness = 0.45; vaultBody.material.roughness = 0.3;
-    // Door
-    const door = addBox(0.85, 0.95, 0.07, 0x8a9ab0, -3.8, 0.62, -4.07);
-    door.material.metalness = 0.6; door.material.roughness = 0.25;
-    // Round handle (torus)
-    const handle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.19, 0.038, 8, 20),
-      new THREE.MeshStandardMaterial({ color: 0xc8a850, metalness: 0.85, roughness: 0.18 })
+    // ── VAULT — chrome/steel safe, prominent wheel ─────────────────────────
+    // Body
+    const vb = addBox(1.15, 1.28, 0.72, 0xc8cdd6, -3.8, 0.64, -4.4);
+    vb.material.metalness = 0.55; vb.material.roughness = 0.25;
+    // Bevelled edge highlight
+    const vbEdge = addBox(1.18, 1.31, 0.69, 0x9aa0ac, -3.8, 0.64, -4.41);
+    vbEdge.material.metalness = 0.7; vbEdge.material.roughness = 0.18;
+    // Door face
+    const vd = addBox(0.9, 1.0, 0.08, 0xaab2be, -3.8, 0.64, -4.06);
+    vd.material.metalness = 0.75; vd.material.roughness = 0.15;
+    // Large wheel (torus) — the iconic round handle
+    const wheel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.25, 0.048, 10, 28),
+      new THREE.MeshStandardMaterial({ color: 0xd4b870, metalness: 0.9, roughness: 0.12 })
     );
-    handle.position.set(-3.8, 0.65, -4.02); scene.add(handle);
-    // Spokes
-    for (let i = 0; i < 4; i++) {
-      const s = addBox(0.28, 0.028, 0.028, 0xc8a850, -3.8, 0.65, -4.02);
-      s.material.metalness = 0.8;
-      s.rotation.z = i * Math.PI / 4;
+    wheel.position.set(-3.8, 0.68, -3.99); scene.add(wheel);
+    // 6 spokes radiating from centre
+    for (let i = 0; i < 6; i++) {
+      const s = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.018, 0.44, 6),
+        new THREE.MeshStandardMaterial({ color: 0xc8a850, metalness: 0.88, roughness: 0.1 })
+      );
+      s.position.set(-3.8, 0.68, -3.99);
+      s.rotation.z = i * Math.PI / 3;
+      scene.add(s);
     }
-
-    // ── WHITEBOARD (north-center) ──────────────────────────────────────────
-    addBox(2.1, 1.4, 0.06, 0xd4d9e2, -1, 1.2, -4.95);       // frame
-    addBox(1.88, 1.2, 0.04, 0xfafcff, -1, 1.22, -4.91);      // surface
-    addBox(1.88, 0.06, 0.14, 0xd4d9e2, -1, 0.56, -4.86);     // tray
-    // Marker scribbles (colored thin boxes on board)
-    [[0.3,'#3b82f6'],[-0.4,'#22c55e'],[0,'#ef4444']].forEach(([ox, c]) => {
-      const sc = addBox(0.38, 0.04, 0.02, parseInt(c.replace('#',''),16), -1+ox, 1.1, -4.88);
-      sc.material.roughness = 0.4;
-    });
-
-    // ── KANBAN WALL (north-east) ───────────────────────────────────────────
-    addBox(2.1, 1.4, 0.06, 0xd4d9e2, 1.8, 1.2, -4.95);
-    addBox(1.88, 1.2, 0.04, 0xf3f4f6, 1.8, 1.22, -4.91);
-    // Cards: 3 columns × 2 rows
-    const cardCols = [0x3b82f6, 0x22c55e, 0xf97316, 0xa855f7, 0xef4444, 0xca8a04];
-    cardCols.forEach((c, i) => {
-      const col = i % 3, row = Math.floor(i / 3);
-      addBox(0.42, 0.3, 0.03, c, 0.95 + col * 0.57, 1.45 - row * 0.42, -4.87);
-    });
-
-    // ── SECURITY GATE (east side) ──────────────────────────────────────────
-    const pillarMat = { color: 0xb0b8c4, metalness: 0.5, roughness: 0.3 };
-    const p1 = addBox(0.12, 1.45, 0.12, 0xb0b8c4, 4.5, 0.72, -0.62);
-    const p2 = addBox(0.12, 1.45, 0.12, 0xb0b8c4, 4.5, 0.72,  0.62);
-    [p1, p2].forEach(p => { p.material.metalness = 0.5; p.material.roughness = 0.3; });
-    // Crossbar (glows yellow)
-    const bar = addBox(0.08, 0.06, 1.24, 0xca8a04, 4.5, 1.43, 0);
-    bar.material.emissive = new THREE.Color(0xca8a04);
-    bar.material.emissiveIntensity = 0.35;
-    // Light strips on pillars
-    [p1, p2].forEach(p => {
-      const strip = addBox(0.04, 1.2, 0.04, 0x3b82f6, p.position.x, p.position.y, p.position.z);
-      strip.material.emissive = new THREE.Color(0x3b82f6); strip.material.emissiveIntensity = 0.3;
-    });
-
-    // ── LOUNGE (south-east corner) ─────────────────────────────────────────
-    // Sofa base
-    const sofaBase = addBox(2.3, 0.28, 1.05, 0xdde3ec, 3.5, 0.14, 3.5);
-    sofaBase.material.roughness = 0.85;
-    // Back
-    addBox(2.3, 0.6, 0.22, 0xcdd4e0, 3.5, 0.44, 3.04);
-    // Armrests
-    addBox(0.18, 0.42, 1.0, 0xcdd4e0, 2.47, 0.21, 3.5);
-    addBox(0.18, 0.42, 1.0, 0xcdd4e0, 4.53, 0.21, 3.5);
-    // Cushions (slightly raised)
-    [-0.55, 0.55].forEach(ox => addBox(0.9, 0.1, 0.88, 0xe8ecf4, 3.5 + ox, 0.33, 3.55));
-    // Coffee table
-    addBox(0.92, 0.06, 0.58, 0xe8ecf2, 3.5, 0.35, 2.5);
-    [[3.2,2.3],[3.8,2.3],[3.2,2.7],[3.8,2.7]].forEach(([tx,tz]) =>
-      addBox(0.05, 0.35, 0.05, 0xd4d9e2, tx, 0.175, tz)
+    // Centre hub
+    const hub = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe8cc88, metalness: 0.95, roughness: 0.08 })
     );
+    hub.position.set(-3.8, 0.68, -3.97); scene.add(hub);
 
-    // Station label elements (created after scene is available)
+    // ── WHITEBOARD — glass panel with diagram lines ────────────────────────
+    // Stand legs
+    addBox(0.06, 1.0, 0.06, 0xc8cdd6, -1.7, 0.5, -4.88);
+    addBox(0.06, 1.0, 0.06, 0xc8cdd6, -0.3, 0.5, -4.88);
+    // Glass panel (bright near-white, glossy)
+    const wb = addBox(1.7, 1.25, 0.03, 0xf0f8ff, -1, 1.22, -4.89);
+    wb.material.roughness = 0.04; wb.material.metalness = 0.06;
+    wb.material.emissive = new THREE.Color(0x8ab8d8); wb.material.emissiveIntensity = 0.04;
+    // Frame glow edge
+    const wbFrame = addBox(1.74, 1.29, 0.02, 0x6699cc, -1, 1.22, -4.90);
+    wbFrame.material.emissive = new THREE.Color(0x4477bb); wbFrame.material.emissiveIntensity = 0.22;
+    // Diagram lines (horizontal bars simulating flow chart)
+    [[0, 1.44],[-0.3, 1.2],[0.2, 1.0],[-0.2, 0.8]].forEach(([ox, oy]) => {
+      const line = addBox(0.5, 0.025, 0.025, 0x4477cc, -1+ox, oy, -4.87);
+      line.material.emissive = new THREE.Color(0x4477cc); line.material.emissiveIntensity = 0.4;
+    });
+    // Connecting nodes
+    [[-0.5,1.3],[0.2,1.1],[-0.1,0.9]].forEach(([ox,oy]) => {
+      const node = new THREE.Mesh(
+        new THREE.BoxGeometry(0.1, 0.1, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: new THREE.Color(0x2266dd), emissiveIntensity: 0.5, roughness: 0.2 })
+      );
+      node.position.set(-1+ox, oy, -4.87); scene.add(node);
+    });
+
+    // ── KANBAN WALL — large glowing glass board, 4 columns ────────────────
+    // Glow backing (larger, emissive blue-white)
+    const kbGlow = addBox(3.32, 1.92, 0.02, 0x1a4a8a, 1.8, 1.2, -4.96);
+    kbGlow.material.emissive = new THREE.Color(0x1144aa); kbGlow.material.emissiveIntensity = 0.35;
+    // Glass panel
+    const kb = addBox(3.24, 1.84, 0.035, 0xeef4ff, 1.8, 1.2, -4.93);
+    kb.material.roughness = 0.04; kb.material.metalness = 0.05;
+    kb.material.emissive = new THREE.Color(0x88aadd); kb.material.emissiveIntensity = 0.06;
+    // Stand legs
+    addBox(0.06, 0.5, 0.06, 0xc0c8d4, 0.26, 0.25, -4.88);
+    addBox(0.06, 0.5, 0.06, 0xc0c8d4, 3.34, 0.25, -4.88);
+    // 4 column headers + cards
+    const kanbanCols = [
+      { label: 'BACKLOG',     color: 0x6b7280, cards: [0xffffff, 0xffffff, 0xffffff] },
+      { label: 'IN PROGRESS', color: 0x3b82f6, cards: [0xeff6ff, 0xeff6ff] },
+      { label: 'REVIEW',      color: 0xf97316, cards: [0xfff7ed, 0xfff7ed, 0xfff7ed] },
+      { label: 'DONE',        color: 0x22c55e, cards: [0xf0fdf4, 0xf0fdf4] },
+    ];
+    kanbanCols.forEach((col, ci) => {
+      const cx = 0.28 + ci * 0.78;
+      // Column header strip
+      const hdr = addBox(0.68, 0.1, 0.04, col.color, cx, 1.98, -4.90);
+      hdr.material.emissive = new THREE.Color(col.color); hdr.material.emissiveIntensity = 0.35;
+      // Column divider line
+      if (ci > 0) {
+        const div = addBox(0.015, 1.6, 0.04, 0xaac4e8, cx - 0.39, 1.15, -4.90);
+        div.material.emissive = new THREE.Color(0x88aadd); div.material.emissiveIntensity = 0.2;
+      }
+      // Cards
+      col.cards.forEach((cc, ri) => {
+        const card = addBox(0.63, 0.2, 0.03, cc, cx, 1.74 - ri * 0.28, -4.90);
+        card.material.roughness = 0.5;
+        const strip = addBox(0.63, 0.04, 0.04, col.color, cx, 1.83 - ri * 0.28, -4.90);
+        strip.material.emissive = new THREE.Color(col.color); strip.material.emissiveIntensity = 0.3;
+      });
+    });
+
+    // ── SECURITY GATE — chrome turnstile ───────────────────────────────────
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd0d8e4, metalness: 0.88, roughness: 0.1 });
+    [[-0.62], [0.62]].forEach(([pz]) => {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), chromeMat.clone());
+      pillar.position.set(4.5, 0.75, pz); pillar.castShadow = true; scene.add(pillar);
+      // Top cap
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), chromeMat.clone());
+      cap.position.set(4.5, 1.55, pz); scene.add(cap);
+    });
+    // Crossbar
+    const bar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.028, 1.24, 10),
+      new THREE.MeshStandardMaterial({ color: 0xe8c040, metalness: 0.85, roughness: 0.12,
+        emissive: new THREE.Color(0xd4a800), emissiveIntensity: 0.25 })
+    );
+    bar.rotation.x = Math.PI / 2; bar.position.set(4.5, 1.45, 0); scene.add(bar);
+    // Scanner panel on pillar
+    const scan = addBox(0.08, 0.35, 0.08, 0x1a3a6a, 4.57, 1.0, -0.62);
+    scan.material.emissive = new THREE.Color(0x2255cc); scan.material.emissiveIntensity = 0.5;
+    // Green active light
+    const light = new THREE.Mesh(
+      new THREE.SphereGeometry(0.028, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: new THREE.Color(0x22c55e), emissiveIntensity: 0.9 })
+    );
+    light.position.set(4.58, 1.12, -0.62); scene.add(light);
+
+    // ── LOUNGE — sofa + coffee table ──────────────────────────────────────
+    addBox(2.3, 0.28, 1.05, 0xe8edf5, 3.5, 0.14, 3.5);      // base
+    addBox(2.3, 0.60, 0.22, 0xd8dff0, 3.5, 0.44, 3.04);      // back
+    addBox(0.18, 0.42, 1.0, 0xd8dff0, 2.47, 0.21, 3.5);       // left arm
+    addBox(0.18, 0.42, 1.0, 0xd8dff0, 4.53, 0.21, 3.5);       // right arm
+    [-0.55,0.55].forEach(ox => addBox(0.9, 0.1, 0.88, 0xecf0f8, 3.5+ox, 0.33, 3.55));
+    // Coffee table (glass top)
+    const ct = addBox(0.95, 0.05, 0.6, 0xdde8f4, 3.5, 0.35, 2.5);
+    ct.material.roughness = 0.05; ct.material.metalness = 0.1;
+    [[3.2,2.3],[3.8,2.3],[3.2,2.7],[3.8,2.7]].forEach(([tx,tz]) =>
+      addBox(0.05, 0.35, 0.05, 0xc0c8d4, tx, 0.175, tz)
+    );
+    // Small plant
+    const pot = addBox(0.12, 0.18, 0.12, 0xc8a870, 3.5, 0.425, 2.5);
+    pot.material.roughness = 0.7;
+    const plant = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0x2d8a4e, roughness: 0.85 })
+    );
+    plant.scale.set(1, 0.8, 1); plant.position.set(3.5, 0.68, 2.5); scene.add(plant);
+
     buildStationLabels();
   }
 
@@ -814,95 +884,148 @@
       const ctrl = new AgentController(id);
       const home = NAV_NODES['desk_' + id];
 
-      // Desk + monitor
-      addBox(1.42, 0.07, 0.88, 0xe2e5ea, home[0], 0.54, home[2] + 0.1);
-      addBox(0.06, 0.54, 0.06, 0xd1d5db, home[0], 0.27, home[2] + 0.52);
-      const screen = addBox(0.7, 0.44, 0.04, col, home[0], 0.84, home[2] - 0.16);
-      screen.material.emissive = new THREE.Color(col);
-      screen.material.emissiveIntensity = 0.15;
+      // ── Desk surface ──────────────────────────────────────────────────────
+      const desk = addBox(1.48, 0.07, 0.92, 0xd4a870, home[0], 0.56, home[2] + 0.08);
+      desk.material.roughness = 0.45; desk.material.metalness = 0.05;
+      // Desk drawers front
+      addBox(0.46, 0.52, 0.08, 0xc89860, home[0] + 0.42, 0.28, home[2] + 0.5);
+      // Desk leg (single pedestal look)
+      addBox(0.08, 0.56, 0.08, 0xe0d8cc, home[0] - 0.5, 0.28, home[2] + 0.45);
 
-      // ── Robot group ───────────────────────────────────────────────────
+      // Dual monitors for bot1 desk (single for others)
+      if (id === 'bot1') {
+        [-0.28, 0.28].forEach(ox => {
+          const scr = addBox(0.48, 0.34, 0.04, 0x0a1428, home[0]+ox, 0.88, home[2] - 0.15);
+          scr.material.emissive = new THREE.Color(col); scr.material.emissiveIntensity = 0.2;
+          addBox(0.04, 0.22, 0.04, 0xc0c8d0, home[0]+ox, 0.72, home[2] - 0.11);
+        });
+        addBox(0.68, 0.04, 0.14, 0xc0c8d0, home[0], 0.62, home[2] - 0.11);
+        // Office chair — only for the sitting bot
+        addBox(0.68, 0.06, 0.68, 0x6b7280, home[0], 0.65, home[2] + 0.85); // seat
+        addBox(0.64, 0.58, 0.06, 0x556070, home[0], 0.95, home[2] + 1.16); // back
+        addBox(0.06, 0.65, 0.06, 0x9ca3af, home[0], 0.33, home[2] + 0.85); // post
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 14),
+          new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.5, roughness: 0.4 }));
+        wheel.position.set(home[0], 0.02, home[2] + 0.85); scene.add(wheel);
+      } else {
+        const scr = addBox(0.7, 0.42, 0.04, 0x0a1428, home[0], 0.87, home[2] - 0.16);
+        scr.material.emissive = new THREE.Color(col); scr.material.emissiveIntensity = 0.18;
+        addBox(0.04, 0.26, 0.04, 0xc0c8d0, home[0], 0.68, home[2] - 0.12);
+      }
+      // Keyboard
+      addBox(0.44, 0.02, 0.16, 0xe8e4e0, home[0], 0.61, home[2] + 0.16);
+      // Coffee mug
+      const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.1, 10),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }));
+      mug.position.set(home[0] + 0.55, 0.61, home[2] + 0.1); scene.add(mug);
+
+      // ── Robot group ───────────────────────────────────────────────────────
       const group = new THREE.Group();
-      group.position.set(home[0], 0, home[2] + 0.72);
+      // Sitting bot positioned at desk, others stand behind desk
+      const gz = id === 'bot1' ? home[2] + 0.88 : home[2] + 0.74;
+      group.position.set(home[0], 0, gz);
       scene.add(group);
 
-      // Body — wider/shorter egg shape
-      const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.25, 0.20, 10, 18),
-        new THREE.MeshStandardMaterial({
-          color: col, roughness: 0.22, metalness: 0.18,
-          emissive: col, emissiveIntensity: 0.06
-        })
-      );
-      body.position.y = 0.50;
-      body.castShadow = true;
-      body.userData.botId = id;
-      group.add(body);
-
-      // White head sphere (larger → rounder, egg-like)
-      const headBaseY = 1.04;
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 18, 14),
-        new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.26, metalness: 0.12 })
-      );
-      head.position.set(0, headBaseY, 0);
-      head.castShadow = true;
-      head.userData.botId = id;
-      group.add(head);
-
-      // Face plate (white circle on front of head)
-      const face = new THREE.Mesh(
-        new THREE.CircleGeometry(0.16, 20),
-        new THREE.MeshStandardMaterial({ color: 0xf0f2f5, roughness: 0.2 })
-      );
-      face.position.set(0, headBaseY, 0.23);
-      face.userData.botId = id;
-      group.add(face);
-
-      // Eyes — two small dark spheres
-      [-0.068, 0.068].forEach(ex => {
-        const eye = new THREE.Mesh(
-          new THREE.SphereGeometry(0.038, 8, 6),
-          new THREE.MeshStandardMaterial({ color: 0x1a1d23, roughness: 0.1, metalness: 0.3 })
-        );
-        eye.position.set(ex, headBaseY + 0.042, 0.22);
-        eye.userData.botId = id;
-        group.add(eye);
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: col, roughness: 0.20, metalness: 0.16,
+        emissive: col, emissiveIntensity: 0.06
       });
 
-      // Antenna stem
-      const ant = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.013, 0.013, 0.15, 8),
-        new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.4, metalness: 0.3 })
-      );
-      ant.position.set(0, headBaseY + 0.31, 0);
-      ant.userData.botId = id;
-      group.add(ant);
+      // ── BODY — near-spherical egg (the SAMS proportion) ───────────────────
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.305, 24, 18), bodyMat);
+      body.scale.set(1, 1.22, 1);   // vertical stretch → egg/pear shape
+      body.position.y = 0.36;
+      body.castShadow = true; body.userData.botId = id;
+      group.add(body);
 
-      // Antenna tip (colored, glows)
+      // Rounded base (flattened sphere gives the "sitting on nothing" look)
+      const base = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26, 16, 12),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.25, metalness: 0.14 })
+      );
+      base.scale.set(1, 0.42, 1);
+      base.position.y = 0.12;
+      base.userData.botId = id; group.add(base);
+
+      // Stubby arms — signature SAMS feature
+      [-1, 1].forEach(side => {
+        const arm = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.075, 0.13, 6, 10),
+          new THREE.MeshStandardMaterial({ color: col, roughness: 0.22, metalness: 0.16 })
+        );
+        arm.position.set(side * 0.34, 0.36, 0.04);
+        arm.rotation.z = side * -0.48;
+        arm.userData.botId = id; group.add(arm);
+        // Hand nub
+        const hand = new THREE.Mesh(
+          new THREE.SphereGeometry(0.072, 10, 8),
+          new THREE.MeshStandardMaterial({ color: col, roughness: 0.28 })
+        );
+        hand.position.set(side * 0.44, 0.24, 0.06);
+        hand.userData.botId = id; group.add(hand);
+      });
+
+      // ── HEAD — sits right on body, no neck ────────────────────────────────
+      const headBaseY = 0.80;
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.235, 20, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.22, metalness: 0.10 })
+      );
+      head.position.set(0, headBaseY, 0);
+      head.castShadow = true; head.userData.botId = id;
+      group.add(head);
+
+      // ── EYES — big, dark, glossy — the defining SAMS feature ─────────────
+      [-0.085, 0.085].forEach(ex => {
+        // Main eye sphere
+        const eye = new THREE.Mesh(
+          new THREE.SphereGeometry(0.068, 14, 12),
+          new THREE.MeshStandardMaterial({
+            color: 0x050a18, roughness: 0.0, metalness: 0.95,
+            emissive: new THREE.Color(0x0a1840), emissiveIntensity: 0.6
+          })
+        );
+        eye.position.set(ex, headBaseY + 0.036, 0.214);
+        eye.userData.botId = id; group.add(eye);
+        // Specular highlight dot (the "alive" detail)
+        const shine = new THREE.Mesh(
+          new THREE.SphereGeometry(0.022, 8, 6),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.0,
+            emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.7 })
+        );
+        shine.position.set(ex + 0.028, headBaseY + 0.064, 0.228);
+        group.add(shine);
+      });
+
+      // ── ANTENNA ───────────────────────────────────────────────────────────
+      const ant = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8),
+        new THREE.MeshStandardMaterial({ color: 0xd0d5dd, roughness: 0.35, metalness: 0.45 })
+      );
+      ant.position.set(0, headBaseY + 0.30, 0);
+      ant.userData.botId = id; group.add(ant);
+
       const tip = new THREE.Mesh(
-        new THREE.SphereGeometry(0.034, 10, 8),
+        new THREE.SphereGeometry(0.038, 10, 8),
         new THREE.MeshStandardMaterial({
-          color: col, emissive: col, emissiveIntensity: 0.65,
-          roughness: 0.1, metalness: 0.2
+          color: col, emissive: col, emissiveIntensity: 0.72,
+          roughness: 0.08, metalness: 0.18
         })
       );
-      tip.position.set(0, headBaseY + 0.39, 0);
-      tip.userData.botId = id;
-      group.add(tip);
+      tip.position.set(0, headBaseY + 0.40, 0);
+      tip.userData.botId = id; group.add(tip);
 
-      // Status ring above head
+      // ── STATUS RING ───────────────────────────────────────────────────────
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.135, 0.014, 8, 28),
+        new THREE.TorusGeometry(0.14, 0.014, 8, 30),
         new THREE.MeshStandardMaterial({
           color: 0x9ca3af, emissive: 0x9ca3af, emissiveIntensity: 0.2,
-          roughness: 0.3, metalness: 0.1
+          roughness: 0.25, metalness: 0.15
         })
       );
-      ring.position.set(0, headBaseY + 0.56, 0);
+      ring.position.set(0, headBaseY + 0.54, 0);
       ring.rotation.x = Math.PI / 2;
-      ring.userData.botId = id;
-      group.add(ring);
+      ring.userData.botId = id; group.add(ring);
 
       ctrl.meshes = { group, body, head, ring, tip, headBaseY };
       agentControllers[id] = ctrl;
