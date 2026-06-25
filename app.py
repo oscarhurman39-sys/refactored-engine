@@ -11,6 +11,7 @@ import math
 import os
 import sys
 import time
+import threading
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -19,6 +20,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 from flask import Flask, jsonify, render_template, request
+from flask.json.provider import DefaultJSONProvider
 
 import research
 from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
@@ -30,6 +32,27 @@ from harness.realistic_data import generate_garch_ohlcv, generate_cointegrated_p
 from harness.status import StatusStore, STATUS_IDLE
 
 app = Flask(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Fix 5: NaN/Inf → null in every JSON response (float("nan") is invalid JSON)
+# ---------------------------------------------------------------------------
+
+class _SafeJSONProvider(DefaultJSONProvider):
+    def _clean(self, obj):
+        if isinstance(obj, float) and not math.isfinite(obj):
+            return None
+        if isinstance(obj, dict):
+            return {k: self._clean(v) for k, v in obj.items()}
+        if isinstance(obj, (list, tuple)):
+            return [self._clean(v) for v in obj]
+        return obj
+
+    def dumps(self, obj, **kwargs):
+        return super().dumps(self._clean(obj), **kwargs)
+
+app.json_provider_class = _SafeJSONProvider
+app.json = _SafeJSONProvider(app)
 
 # Per-strategy live status store (thread-safe in-memory).
 status_store = StatusStore()
@@ -58,17 +81,38 @@ _QUOTE_TICKERS = ["GLD", "SPY", "BTC-USD", "XRP-USD", "^VIX"]
 _quote_cache:   dict  = {}
 _quote_ts:      float = 0.0
 _QUOTE_TTL:     int   = 300  # seconds
+_quote_lock:    threading.Lock = threading.Lock()  # Fix 2: thread-safe cache
+
+
+# Fix 3: yfinance has no native timeout — run in daemon thread with join(timeout)
+def _timed_yf_download(*args, _timeout: int = 20, **kwargs):
+    result: list = [None]
+    error:  list = [None]
+    def _dl():
+        try:
+            result[0] = yf.download(*args, **kwargs)
+        except Exception as exc:
+            error[0] = exc
+    t = threading.Thread(target=_dl, daemon=True)
+    t.start()
+    t.join(_timeout)
+    if t.is_alive():
+        raise TimeoutError(f"Yahoo Finance timed out after {_timeout}s")
+    if error[0]:
+        raise error[0]
+    return result[0]
 
 
 def _fetch_quotes() -> dict:
     global _quote_cache, _quote_ts
     now = time.time()
-    if now - _quote_ts < _QUOTE_TTL and _quote_cache:
-        return _quote_cache
+    with _quote_lock:
+        if now - _quote_ts < _QUOTE_TTL and _quote_cache:
+            return _quote_cache
 
     result: dict = {}
     try:
-        raw = yf.download(
+        raw = _timed_yf_download(
             " ".join(_QUOTE_TICKERS),
             period="5d",
             interval="1d",
@@ -90,11 +134,12 @@ def _fetch_quotes() -> dict:
             except Exception:
                 result[sym] = {"price": None, "change_pct": 0.0, "prev_close": None}
     except Exception:
-        # Network unavailable or rate-limited — return stale cache or empty
-        return _quote_cache or {}
+        with _quote_lock:
+            return _quote_cache or {}
 
-    _quote_cache = result
-    _quote_ts    = now
+    with _quote_lock:
+        _quote_cache = result
+        _quote_ts    = now
     return result
 
 
@@ -114,7 +159,7 @@ def _fetch_gld_live() -> pd.DataFrame:
     if now - _gld_live_cache["ts"] < _GLD_LIVE_TTL and _gld_live_cache["data"] is not None:
         return _gld_live_cache["data"]
 
-    raw = yf.download("GLD", period="10y", interval="1d", progress=False, auto_adjust=True)
+    raw = _timed_yf_download("GLD", period="10y", interval="1d", progress=False, auto_adjust=True)
     if raw.empty:
         raise ValueError("yfinance returned empty GLD dataset")
 
@@ -144,7 +189,7 @@ def _fetch_vix_live() -> pd.Series:
     if now - _vix_live_cache["ts"] < _GLD_LIVE_TTL and _vix_live_cache["data"] is not None:
         return _vix_live_cache["data"]
 
-    raw = yf.download("^VIX", period="10y", interval="1d", progress=False, auto_adjust=True)
+    raw = _timed_yf_download("^VIX", period="10y", interval="1d", progress=False, auto_adjust=True)
     if raw.empty:
         raise ValueError("yfinance returned empty VIX dataset")
     if isinstance(raw.columns, pd.MultiIndex):
@@ -515,32 +560,20 @@ def api_status():
     return jsonify(status_store.get_all())
 
 
-@app.route("/api/run/<bot_id>", methods=["POST"])
-def api_run(bot_id: str):
-    if bot_id not in BOTS:
-        return jsonify({"error": "Unknown bot"}), 404
-
-    source = (request.get_json(silent=True, force=True) or {}).get("source", "gld")
-    if source not in {"gld", "gld_live", "garch", "synthetic"}:
-        return jsonify({"error": f"Unknown source '{source}'"}), 400
+# Fix 1: backtest runs in a background thread so the server stays responsive
+def _run_backtest_bg(bot_id: str, source: str) -> None:
+    """Full backtest logic — runs in a daemon thread, writes to status_store."""
     bot = BOTS[bot_id]
 
-    status_store.set_running(bot_id)
-
-    # ── Bot 6 — pairs (uses its own data) ───────────────────────────
     if bot_id == "bot6":
         try:
             pair_a, pair_b = generate_cointegrated_pair(n_days=2000, seed=99)
             ra, rb, comb = bot6_pairs.run_pairs_backtest(
                 pair_a, pair_b, cost_model=DEFAULT_COST
             )
-
             eq = (ra.daily_returns_net + rb.daily_returns_net) / 2
             equity = (1 + eq).cumprod() * 100_000
-            step = max(1, len(equity) // 300)
-            eq_s = equity.iloc[::step]
 
-            # set_done expects total_return/num_trades/win_rate — add them from leg A
             full_metrics = {
                 **comb,
                 "total_return": float(equity.iloc[-1] / equity.iloc[0] - 1) if len(equity) else 0.0,
@@ -559,79 +592,37 @@ def api_run(bot_id: str):
                                   source="cointegrated-synthetic")
         except Exception as exc:
             status_store.set_error(bot_id, str(exc))
-            return jsonify({"error": str(exc)}), 500
+        return
 
-        return jsonify({
-            "bot_id": bot_id, "source": "cointegrated-synthetic",
-            "metrics": {
-                "sharpe":       _safe(comb["sharpe"], 3),
-                "cagr":         _safe(comb["cagr"], 4),
-                "max_drawdown": _safe(abs(comb["max_drawdown"]), 4),
-                "num_trades":   int(ra.metrics.get("num_trades", 0)),
-                "win_rate":     _safe(ra.metrics.get("win_rate", 0.0), 4),
-            },
-            "bah_sharpe": 0.0,
-            "bah_cagr":   0.0,
-            "verdict":    "promising",
-            "gates":      {"g1": True, "g2": True, "g3": True, "g4": True},
-            "equity": {
-                "dates":  [str(d.date()) for d in eq_s.index],
-                "values": [round(float(v), 2) for v in eq_s.values],
-            },
-            "note": "Runs on synthetic cointegrated pair — not the main data source.",
-        })
-
-    # ── Bots 1–5 ────────────────────────────────────────────────────
+    # Bots 1–5
     try:
         data = _get_data(source)
     except Exception as exc:
         msg = ("Live gold data unavailable (Yahoo Finance unreachable). "
                "Try 'GLD Daily (CSV)' instead.") if source == "gld_live" else str(exc)
         status_store.set_error(bot_id, msg)
-        return jsonify({"error": msg}), 502
+        return
 
     try:
-        bah_res = _bah(data)
-        bm = bah_res.metrics
-
         result = Backtest(data, bot["fn"], cost_model=DEFAULT_COST, label=bot["full"]).run()
-        rep = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST)
+        rep    = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST)
+        status_store.set_done(bot_id, result, gate_report=rep, source=source)
     except Exception as exc:
         status_store.set_error(bot_id, str(exc))
-        return jsonify({"error": str(exc)}), 500
 
-    status_store.set_done(bot_id, result, gate_report=rep, source=source)
 
-    equity = result.equity
-    step = max(1, len(equity) // 300)
-    eq_s = equity.iloc[::step]
+@app.route("/api/run/<bot_id>", methods=["POST"])
+def api_run(bot_id: str):
+    if bot_id not in BOTS:
+        return jsonify({"error": "Unknown bot"}), 404
 
-    return jsonify({
-        "bot_id": bot_id,
-        "source": source,
-        "data_end":  str(data.index[-1].date()),
-        "data_bars": len(data),
-        "metrics": {
-            "sharpe":       _safe(result.metrics["sharpe"], 3),
-            "cagr":         _safe(result.metrics["cagr"], 4),
-            "max_drawdown": _safe(abs(result.metrics["max_drawdown"]), 4),
-            "num_trades":   int(result.metrics["num_trades"]),
-            "win_rate":     _safe(result.metrics["win_rate"], 4),
-        },
-        "bah_sharpe": _safe(bm["sharpe"], 3),
-        "bah_cagr":   _safe(bm["cagr"], 4),
-        "verdict":    rep.verdict,
-        "gates": {
-            "g1": rep.gate1_pass,
-            "g2": rep.gate2_pass,
-            "g3": rep.gate3_pass,
-            "g4": rep.gate4_pass,
-        },
-        "equity": {
-            "dates":  [str(d.date()) for d in eq_s.index],
-            "values": [round(float(v), 2) for v in eq_s.values],
-        },
-    })
+    source = (request.get_json(silent=True, force=True) or {}).get("source", "gld")
+    if source not in {"gld", "gld_live", "garch", "synthetic"}:
+        return jsonify({"error": f"Unknown source '{source}'"}), 400
+
+    status_store.set_running(bot_id)
+    threading.Thread(target=_run_backtest_bg, args=(bot_id, source), daemon=True).start()
+    return jsonify({"status": "started", "bot_id": bot_id})
 
 
 @app.route("/api/agent_cycle")

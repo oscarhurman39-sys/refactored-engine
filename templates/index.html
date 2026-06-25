@@ -11,6 +11,7 @@
   <link rel="manifest" href="/static/manifest.json">
   <link rel="apple-touch-icon" href="/static/icon-192.png">
   <title>TradeLab — Agent Workspace</title>
+  <script src="/static/news-sentiment-engine.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
   <style>
@@ -1366,42 +1367,37 @@
     runBot(selectedBot);
   }
 
+  let _fastPollTimer = null;
+  function _startFastPoll() {
+    if (_fastPollTimer) return;
+    _fastPollTimer = setInterval(async () => {
+      await fetchStatus();
+      const anyRunning = Object.values(statusData).some(s => s.status === 'running');
+      if (!anyRunning) { clearInterval(_fastPollTimer); _fastPollTimer = null; }
+    }, 1200);
+  }
+
   async function runBot(id) {
     const def = botsData[id] || {};
     addLog(id, 'RUNNING', `Starting backtest for ${def.name || id}...`);
-    if (selectedBot === id) {
-      const btn = document.getElementById('dt-run-btn');
-      btn.disabled = true; btn.textContent = '&#9654; Running...';
-    }
     try {
       const res = await fetch(`/api/run/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('json')) {
-        const msg = `Server error ${res.status} (non-JSON response)`;
-        addLog(id, 'ERROR', msg);
-        showToast(`${def.name || id}: ${msg}`);
+        addLog(id, 'ERROR', `Server error ${res.status} — non-JSON response`);
         return;
       }
       const data = await res.json();
       if (!res.ok) {
-        const msg = data.error || `Server error ${res.status}`;
-        addLog(id, 'ERROR', msg);
-        showToast(`${def.name || id}: ${msg}`);
+        addLog(id, 'ERROR', data.error || `Server error ${res.status}`);
         return;
       }
-      if (data.error) {
-        addLog(id, 'ERROR', data.error);
-        showToast(`${def.name || id}: Error — ${data.error.slice(0, 60)}`);
-      } else {
-        addLog(id, 'SUCCESS', `Done — CAGR ${((data.metrics?.cagr||0)*100).toFixed(1)}% | Sharpe ${(data.metrics?.sharpe||0).toFixed(2)} | Verdict: ${data.verdict||'—'}`);
-        showToast(`${def.name || id}: Backtest complete!`);
-        if (data.verdict === 'promising') moneyRain();
-      }
+      // Backtest runs in background thread — kick fast poll to catch completion
+      addLog(id, 'RUNNING', `${def.name || id} running in background...`);
+      _startFastPoll();
     } catch (e) {
       addLog(id, 'ERROR', 'Backend unreachable — check server logs');
     }
-    await fetchStatus();
-    if (selectedBot === id) renderDetailPanel(id);
   }
 
   async function runAll() {
@@ -1430,10 +1426,15 @@
           const msgs = {
             idle:    'Agent idle',
             running: 'Backtest running...',
-            done:    `Complete — CAGR ${((st.metrics?.cagr||0)*100).toFixed(1)}%`,
+            done:    `Complete — CAGR ${((st.metrics?.cagr||0)*100).toFixed(1)}% | Sharpe ${(st.metrics?.sharpe||0).toFixed(2)} | ${st.verdict||'—'}`,
             error:   `Error: ${st.error || 'unknown'}`,
           };
           addLog(id, lvl, msgs[st.status] || st.status);
+          if (st.status === 'done') {
+            showToast(`${st.name || id} complete!`);
+            if (st.verdict === 'promising') moneyRain();
+          }
+          if (st.status === 'error') showToast(`${st.name || id}: ${(st.error||'').slice(0,60)}`);
         }
       });
 
@@ -1614,6 +1615,11 @@
     ensureLabels();
     addLog('system', 'INFO', 'TradeLab agent workspace initialised — 6 agents standing by');
     addLog('system', 'INFO', 'Data: paper simulation only. No live orders executed.');
+    const _senti = window.getNewsSentiment ? window.getNewsSentiment(new Date().toISOString()) : null;
+    if (_senti && _senti.events.length > 0) {
+      const _dir = _senti.score > 0.05 ? '▲ BULLISH' : _senti.score < -0.05 ? '▼ BEARISH' : '— NEUTRAL';
+      addLog('system', 'INFO', `Macro sentiment (24h): ${_dir} score=${_senti.score.toFixed(3)} conf=${_senti.confidence.toFixed(2)} events=${_senti.events.length}`);
+    }
 
     const loading = document.getElementById('loading');
     loading.style.opacity = '0';
