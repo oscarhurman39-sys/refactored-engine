@@ -242,6 +242,25 @@ for _bid, _bdef in BOTS.items():
 
 
 # ---------------------------------------------------------------------------
+# Error handlers — always return JSON for /api/* so the frontend never gets HTML
+# ---------------------------------------------------------------------------
+
+@app.errorhandler(404)
+def err_404(e):
+    from flask import request as _req
+    if _req.path.startswith('/api/'):
+        return jsonify({"error": "Not found", "status": 404}), 404
+    return str(e), 404
+
+@app.errorhandler(500)
+def err_500(e):
+    from flask import request as _req
+    if _req.path.startswith('/api/'):
+        return jsonify({"error": "Internal server error", "status": 500}), 500
+    return str(e), 500
+
+
+# ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
 

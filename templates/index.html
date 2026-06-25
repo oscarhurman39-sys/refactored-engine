@@ -321,7 +321,7 @@
     <!-- LEFT SIDEBAR -->
     <aside id="sidebar">
       <div class="sb-section">
-        <button class="sb-btn-run-all" id="btn-run-all">&#9654; Run All Backtests</button>
+        <button class="sb-btn-run-all" id="btn-run-all">&#128176; Print Money</button>
       </div>
       <div class="sb-section" id="sb-agents">
         <div class="sb-head open" onclick="toggleSection(this)">
@@ -1368,6 +1368,13 @@
     }
     try {
       const res = await fetch(`/api/run/${id}`, { method: 'POST' });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('json')) {
+        const msg = res.ok ? 'Server returned non-JSON response' : `Server error ${res.status}`;
+        addLog(id, 'ERROR', msg);
+        showToast(`${def.name || id}: ${msg}`);
+        return;
+      }
       const data = await res.json();
       if (data.error) {
         addLog(id, 'ERROR', data.error);
@@ -1378,7 +1385,7 @@
         if (data.verdict === 'promising') moneyRain();
       }
     } catch (e) {
-      addLog(id, 'ERROR', 'Network error: ' + e.message);
+      addLog(id, 'ERROR', 'Backend unreachable — check server logs');
     }
     await fetchStatus();
     if (selectedBot === id) renderDetailPanel(id);
@@ -1397,6 +1404,7 @@
   async function fetchStatus() {
     try {
       const res = await fetch('/api/status');
+      if (!res.ok || !(res.headers.get('content-type')||'').includes('json')) { setConnected(false); return; }
       const data = await res.json();
       setConnected(true);
 
@@ -1428,6 +1436,7 @@
   async function fetchBots() {
     try {
       const res  = await fetch('/api/bots');
+      if (!res.ok || !(res.headers.get('content-type')||'').includes('json')) return;
       const list = await res.json();
       botsData = {};
       list.forEach(b => { botsData[b.id] = b; });
@@ -1438,6 +1447,7 @@
   async function fetchQuotes() {
     try {
       const res  = await fetch('/api/quotes');
+      if (!res.ok || !(res.headers.get('content-type')||'').includes('json')) return;
       const data = await res.json();
       const row  = document.getElementById('ticker-row');
       const syms = [
@@ -1462,6 +1472,7 @@
   async function fetchSignals() {
     try {
       const res  = await fetch('/api/signal');
+      if (!res.ok || !(res.headers.get('content-type')||'').includes('json')) return;
       const data = await res.json();
       signalData = data;
       if (selectedBot) renderDetailPanel(selectedBot);
@@ -1479,6 +1490,7 @@
   async function fetchCycle() {
     try {
       const res  = await fetch('/api/agent_cycle');
+      if (!res.ok || !(res.headers.get('content-type')||'').includes('json')) return;
       const data = await res.json();
       if (data.error) return;
       cycleData = data;
