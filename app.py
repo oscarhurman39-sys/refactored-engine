@@ -12,6 +12,7 @@ import os
 import sys
 import time
 import threading
+import types
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -581,14 +582,15 @@ def _run_backtest_bg(bot_id: str, source: str) -> None:
                 "win_rate":     ra.metrics.get("win_rate", float("nan")),
             }
 
-            class _FakeResult:
-                metrics           = full_metrics
-                positions         = ra.positions
-                equity            = equity
-                trades            = ra.trades
-                daily_returns_net = eq
+            _fake = types.SimpleNamespace(
+                metrics           = full_metrics,
+                positions         = ra.positions,
+                equity            = equity,
+                trades            = ra.trades,
+                daily_returns_net = eq,
+            )
 
-            status_store.set_done(bot_id, _FakeResult(), gate_report=None,
+            status_store.set_done(bot_id, _fake, gate_report=None,
                                   source="cointegrated-synthetic")
         except Exception as exc:
             status_store.set_error(bot_id, str(exc))
