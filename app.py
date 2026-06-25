@@ -534,26 +534,32 @@ def api_run(bot_id: str):
             ra, rb, comb = bot6_pairs.run_pairs_backtest(
                 pair_a, pair_b, cost_model=DEFAULT_COST
             )
+
+            eq = (ra.daily_returns_net + rb.daily_returns_net) / 2
+            equity = (1 + eq).cumprod() * 100_000
+            step = max(1, len(equity) // 300)
+            eq_s = equity.iloc[::step]
+
+            # set_done expects total_return/num_trades/win_rate — add them from leg A
+            full_metrics = {
+                **comb,
+                "total_return": float(equity.iloc[-1] / equity.iloc[0] - 1) if len(equity) else 0.0,
+                "num_trades":   int(ra.metrics.get("num_trades", 0)),
+                "win_rate":     ra.metrics.get("win_rate", float("nan")),
+            }
+
+            class _FakeResult:
+                metrics           = full_metrics
+                positions         = ra.positions
+                equity            = equity
+                trades            = ra.trades
+                daily_returns_net = eq
+
+            status_store.set_done(bot_id, _FakeResult(), gate_report=None,
+                                  source="cointegrated-synthetic")
         except Exception as exc:
             status_store.set_error(bot_id, str(exc))
             return jsonify({"error": str(exc)}), 500
-
-        eq = (ra.daily_returns_net + rb.daily_returns_net) / 2
-        equity = (1 + eq).cumprod() * 100_000
-        step = max(1, len(equity) // 300)
-        eq_s = equity.iloc[::step]
-
-        # Synthesise a lightweight result-like object for the status store.
-        # Bot 6 has two legs; we use leg A's trade log and combined metrics.
-        class _FakeResult:
-            metrics         = comb
-            positions       = ra.positions
-            equity          = equity
-            trades          = ra.trades
-            daily_returns_net = (ra.daily_returns_net + rb.daily_returns_net) / 2
-
-        status_store.set_done(bot_id, _FakeResult(), gate_report=None,
-                              source="cointegrated-synthetic")
 
         return jsonify({
             "bot_id": bot_id, "source": "cointegrated-synthetic",
@@ -561,8 +567,8 @@ def api_run(bot_id: str):
                 "sharpe":       _safe(comb["sharpe"], 3),
                 "cagr":         _safe(comb["cagr"], 4),
                 "max_drawdown": _safe(abs(comb["max_drawdown"]), 4),
-                "num_trades":   int(ra.metrics["num_trades"]),
-                "win_rate":     _safe(ra.metrics["win_rate"], 4),
+                "num_trades":   int(ra.metrics.get("num_trades", 0)),
+                "win_rate":     _safe(ra.metrics.get("win_rate", 0.0), 4),
             },
             "bah_sharpe": 0.0,
             "bah_cagr":   0.0,

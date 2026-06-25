@@ -1369,13 +1369,19 @@
     try {
       const res = await fetch(`/api/run/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const ct = res.headers.get('content-type') || '';
-      if (!res.ok || !ct.includes('json')) {
-        const msg = res.ok ? 'Server returned non-JSON response' : `Server error ${res.status}`;
+      if (!ct.includes('json')) {
+        const msg = `Server error ${res.status} (non-JSON response)`;
         addLog(id, 'ERROR', msg);
         showToast(`${def.name || id}: ${msg}`);
         return;
       }
       const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error || `Server error ${res.status}`;
+        addLog(id, 'ERROR', msg);
+        showToast(`${def.name || id}: ${msg}`);
+        return;
+      }
       if (data.error) {
         addLog(id, 'ERROR', data.error);
         showToast(`${def.name || id}: Error — ${data.error.slice(0, 60)}`);
