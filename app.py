@@ -27,7 +27,8 @@ import research
 from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
 from harness import Backtest, DEFAULT_COST
 from harness.data import generate_synthetic_ohlcv
-from harness.gate import honesty_gate
+from harness.gate import honesty_gate, GateReport, expected_max_sharpe, _count_regimes
+from harness.costs import CostModel
 from harness.real_data import load_ohlcv_csv
 from harness.realistic_data import generate_garch_ohlcv, generate_cointegrated_pair
 from harness.status import StatusStore, STATUS_IDLE
@@ -561,6 +562,70 @@ def api_status():
     return jsonify(status_store.get_all())
 
 
+def _pairs_gate(ra, rb, comb: dict, pair_a: pd.DataFrame, pair_b: pd.DataFrame) -> GateReport:
+    """Honesty gate adapted for a two-leg stat-arb strategy."""
+    idx = pair_a.index.intersection(pair_b.index)
+    a_al, b_al = pair_a.loc[idx], pair_b.loc[idx]
+
+    # BAH = equal-weight long both legs
+    ret_a = a_al["Close"].pct_change().fillna(0)
+    ret_b = b_al["Close"].pct_change().fillna(0)
+    bah_ret = (ret_a + ret_b) / 2
+    n_years = len(bah_ret) / 252
+    bah_cagr = float((1 + bah_ret).prod() ** (1 / n_years) - 1) if n_years > 0 else 0.0
+    bah_sharpe = float(bah_ret.mean() / bah_ret.std() * 252 ** 0.5) if bah_ret.std() > 0 else 0.0
+
+    # Gate 1: combined vs BAH
+    gate1_sharpe_gap = comb["sharpe"] - bah_sharpe
+    gate1_cagr_gap   = comb["cagr"]   - bah_cagr
+    gate1_pass       = (comb["sharpe"] > bah_sharpe) and (comb["cagr"] > bah_cagr)
+
+    # Gate 2: re-run with 2× costs
+    stressed_cost = CostModel(
+        commission_per_trade=DEFAULT_COST.commission_per_trade * 2,
+        slippage_bps=DEFAULT_COST.slippage_bps * 2,
+    )
+    _, _, stressed_comb = bot6_pairs.run_pairs_backtest(a_al, b_al, cost_model=stressed_cost)
+    stressed_sharpe = stressed_comb["sharpe"]
+    sharpe_drop     = comb["sharpe"] - stressed_sharpe
+    gate2_pass      = stressed_sharpe > bah_sharpe
+
+    # Gate 3: parameter sweep stability
+    sweep_df     = bot6_pairs.sweep(a_al, b_al, cost_model=DEFAULT_COST)
+    sweep_sharpes = sweep_df["Sharpe"].dropna()
+    n_total      = int(len(sweep_sharpes))
+    n_above      = int((sweep_sharpes > bah_sharpe).sum())
+    stability    = n_above / n_total if n_total else 0.0
+    exp_max      = expected_max_sharpe(n_total, float(sweep_sharpes.var(ddof=1)) if n_total > 1 else 0.0)
+    best_sharpe  = float(sweep_sharpes.max()) if n_total else float("nan")
+    deflated_ok  = best_sharpe > exp_max
+    gate3_pass   = (stability >= 0.5) and deflated_ok
+
+    # Gate 4: sample adequacy (use pair_a for regime detection)
+    n_trades  = int(ra.metrics.get("num_trades", 0))
+    n_regimes = _count_regimes(a_al)
+    gate4_pass = (n_trades >= 30) and (n_years >= 2.0) and (n_regimes >= 2)
+
+    if not gate4_pass:
+        verdict = "insufficient-sample"
+    elif not gate2_pass:
+        verdict = "cost-fragile"
+    elif not (gate1_pass and gate3_pass):
+        verdict = "noise"
+    else:
+        verdict = "promising"
+
+    return GateReport(
+        gate1_pass=gate1_pass, gate1_sharpe_gap=gate1_sharpe_gap, gate1_cagr_gap=gate1_cagr_gap,
+        gate2_pass=gate2_pass, gate2_stressed_sharpe=stressed_sharpe, gate2_sharpe_drop=sharpe_drop,
+        gate3_pass=gate3_pass, gate3_stability_score=stability, gate3_n_above_bah=n_above,
+        gate3_n_total=n_total, gate3_deflated_ok=deflated_ok, gate3_expected_max_sharpe=exp_max,
+        gate3_skipped=False,
+        gate4_pass=gate4_pass, gate4_n_trades=n_trades, gate4_years=n_years, gate4_n_regimes=n_regimes,
+        verdict=verdict,
+    )
+
+
 # Fix 1: backtest runs in a background thread so the server stays responsive
 def _run_backtest_bg(bot_id: str, source: str) -> None:
     """Full backtest logic — runs in a daemon thread, writes to status_store."""
@@ -590,7 +655,8 @@ def _run_backtest_bg(bot_id: str, source: str) -> None:
                 daily_returns_net = eq,
             )
 
-            status_store.set_done(bot_id, _fake, gate_report=None,
+            gate_rep = _pairs_gate(ra, rb, comb, pair_a, pair_b)
+            status_store.set_done(bot_id, _fake, gate_report=gate_rep,
                                   source="cointegrated-synthetic")
         except Exception as exc:
             status_store.set_error(bot_id, str(exc))
