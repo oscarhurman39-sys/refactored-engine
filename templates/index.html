@@ -1367,7 +1367,7 @@
       btn.disabled = true; btn.textContent = '&#9654; Running...';
     }
     try {
-      const res = await fetch(`/api/run/${id}`, { method: 'POST' });
+      const res = await fetch(`/api/run/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !ct.includes('json')) {
         const msg = res.ok ? 'Server returned non-JSON response' : `Server error ${res.status}`;

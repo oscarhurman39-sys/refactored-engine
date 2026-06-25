@@ -296,7 +296,7 @@ def api_scout_backtest():
 
     RESEARCH/EDUCATION ONLY — a hypothesis test on past data, not advice.
     """
-    window = int((request.json or {}).get("window", 30))
+    window = int((request.get_json(silent=True, force=True) or {}).get("window", 30))
     window = max(10, min(120, window))
 
     try:
@@ -520,7 +520,7 @@ def api_run(bot_id: str):
     if bot_id not in BOTS:
         return jsonify({"error": "Unknown bot"}), 404
 
-    source = (request.json or {}).get("source", "gld")
+    source = (request.get_json(silent=True, force=True) or {}).get("source", "gld")
     if source not in {"gld", "gld_live", "garch", "synthetic"}:
         return jsonify({"error": f"Unknown source '{source}'"}), 400
     bot = BOTS[bot_id]
