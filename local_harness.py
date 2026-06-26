@@ -353,6 +353,56 @@ def _true_atr(high, low, close, period: int) -> pd.Series:
     return tr.rolling(period).mean()
 
 
+def detect_regime(
+    close: pd.Series,
+    high:  pd.Series,
+    low:   pd.Series,
+    period: int = 14,
+) -> pd.Series:
+    """
+    Classify each bar as 'trending' or 'choppy' using Wilder's ADX.
+
+    Parameters
+    ----------
+    close, high, low : pd.Series with identical DatetimeIndex
+    period           : Wilder smoothing period (default 14, matches ATR/DI convention)
+
+    Returns
+    -------
+    pd.Series[str]  values in {'trending', 'choppy'}, same index as close
+    """
+    up   = high.diff()
+    down = -low.diff()
+
+    # BUG 1 FIX: np.where() returns a plain ndarray (integer index 0,1,2…).
+    # Without preserving the DatetimeIndex, dividing by atr aligns on index,
+    # finds no matching positions, and silently returns all-NaN.
+    plus_dm  = pd.Series(np.where((up > down) & (up > 0),  up,   0.0), index=close.index)
+    minus_dm = pd.Series(np.where((down > up) & (down > 0), down, 0.0), index=close.index)
+
+    tr = pd.concat(
+        [high - low, (high - close.shift()).abs(), (low - close.shift()).abs()],
+        axis=1,
+    ).max(axis=1)
+
+    # BUG 2 FIX: rolling().mean() is a simple moving average; Wilder's ADX
+    # formula requires Wilder's EWM (alpha = 1/period, adjust=False) for ATR,
+    # ±DM smoothing, and the final DX→ADX step. Using SMA produces values that
+    # diverge from TradingView, Bloomberg, and every standard charting platform.
+    alpha    = 1.0 / period
+    atr      = tr.ewm(alpha=alpha, adjust=False).mean()
+    plus_di  = 100 * plus_dm.ewm( alpha=alpha, adjust=False).mean() / atr
+    minus_di = 100 * minus_dm.ewm(alpha=alpha, adjust=False).mean() / atr
+
+    dx  = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di + 1e-10)
+    adx = dx.ewm(alpha=alpha, adjust=False).mean()
+
+    # Threshold 25 is Wilder's published standard for a "strong" trend.
+    # 20 appears in some textbooks but gives more false positives in practice.
+    regime = np.where(adx > 25, 'trending', 'choppy')
+    return pd.Series(regime, index=close.index)
+
+
 # =============================================================================
 # 9b. RISK-MANAGED BASE STRATEGY
 # =============================================================================
