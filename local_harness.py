@@ -753,6 +753,112 @@ def optimize_strategy(
 
 
 # =============================================================================
+# 10c. ENSEMBLE (majority-vote over pre-computed signal series)
+# =============================================================================
+#
+# WHY NOT nested Strategy instances
+# ----------------------------------
+# backtesting.py's Strategy lifecycle is controlled by Backtest._run():
+#   1. It sets self._data, self._broker, self._indicators before calling init().
+#   2. self.I() appends to self._indicators — that list must exist first.
+#   3. The bar-advance loop calls next() only on the *outer* Strategy.
+#
+# bot_cls.__new__() + manual init() skips step 1 → AttributeError on the
+# first self.I() call inside any sub-bot's init().  Even if patched, the
+# sub-bots' indicators are registered on the wrong object and never advanced.
+#
+# CORRECT APPROACH
+# ----------------
+# Extract each strategy's signal logic into a standalone function, register
+# it once with self.I() in the Ensemble's init(), read the current bar's
+# value in next() via [-1].  No nested Strategy objects needed.
+
+def _trend_signal_series(close, n_fast: int = 50, n_slow: int = 200):
+    """
+    Bot 1 signal as a numeric series: 1.0 when golden-cross + price above
+    slow MA (would be long), 0.0 otherwise.
+    """
+    c    = pd.Series(close)
+    fast = c.rolling(n_fast).mean()
+    slow = c.rolling(n_slow).mean()
+    return np.where((c > slow) & (fast > slow), 1.0, 0.0)
+
+
+def _meanrev_signal_series(close, period: int = 14, entry: float = 30.0, exit_: float = 50.0):
+    """
+    Bot 2 stateful RSI signal: 1.0 while in a long triggered by RSI < entry,
+    0.0 after RSI > exit_.  Stateful loop matches MeanReversion.next() exactly.
+    """
+    rsi = _rsi_series(pd.Series(close), period).values
+    n   = len(rsi)
+    sig = np.zeros(n)
+    in_pos = False
+    for i in range(n):
+        if not in_pos and rsi[i] < entry:
+            in_pos = True
+        elif in_pos and rsi[i] > exit_:
+            in_pos = False
+        sig[i] = 1.0 if in_pos else 0.0
+    return sig
+
+
+class Ensemble(Strategy):
+    """
+    Majority-vote ensemble over TrendFollowing, MeanReversion, and ADX regime.
+
+    Enters long when `threshold` or more constituent signals are bullish.
+    All signals are pre-computed as indicator series via self.I() — O(n) total.
+
+    Parameters
+    ----------
+    threshold : minimum number of bullish votes to enter (default 2 of 3)
+    n_fast, n_slow, rsi_period, rsi_entry, rsi_exit, adx_period, adx_thresh :
+        forwarded to constituent signal functions.
+    """
+    threshold  = 2
+    n_fast     = 50
+    n_slow     = 200
+    rsi_period = 14
+    rsi_entry  = 30.0
+    rsi_exit   = 50.0
+    adx_period = 14
+    adx_thresh = 25.0
+
+    def init(self):
+        self.sig_trend = self.I(
+            _trend_signal_series,
+            self.data.Close,
+            self.n_fast, self.n_slow,
+            name='Sig_Trend',
+        )
+        self.sig_meanrev = self.I(
+            _meanrev_signal_series,
+            self.data.Close,
+            self.rsi_period, self.rsi_entry, self.rsi_exit,
+            name='Sig_MeanRev',
+        )
+        # ADX as a directional-strength vote: trending market = bullish context
+        self.adx = self.I(
+            _adx_series,
+            self.data.High, self.data.Low, self.data.Close,
+            name='ADX',
+        )
+
+    def next(self):
+        if np.isnan(self.sig_trend[-1]) or np.isnan(self.adx[-1]):
+            return
+        bullish = (
+            int(self.sig_trend[-1]   > 0)
+          + int(self.sig_meanrev[-1] > 0)
+          + int(self.adx[-1]         > self.adx_thresh)
+        )
+        if not self.position and bullish >= self.threshold:
+            self.buy()
+        elif self.position and bullish < self.threshold:
+            self.position.close()
+
+
+# =============================================================================
 # 11. PARAMETER SENSITIVITY SWEEP (Bot 1)
 # =============================================================================
 def sensitivity_sweep(data):
