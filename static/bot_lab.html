@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bot Lab — TradeLab</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js" crossorigin="anonymous"></script>
+<style>
+:root {
+  --bg:        #0d1117;
+  --surface:   #161b22;
+  --surface2:  #21262d;
+  --border:    #30363d;
+  --text:      #e6edf3;
+  --text-dim:  #8b949e;
+  --accent:    #00d4aa;
+  --accent2:   #7c3aed;
+  --gold:      #e3b341;
+  --red:       #f85149;
+  --green:     #3fb950;
+  --blue:      #58a6ff;
+  --shadow:    0 4px 24px rgba(0,0,0,.45);
+  --radius:    10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{
+  font-family:'Segoe UI',system-ui,-apple-system,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+}
+
+/* ── topbar ─────────────────────────────────────────────────────────── */
+#topbar{
+  display:flex;align-items:center;gap:12px;
+  padding:10px 20px;
+  background:rgba(22,27,34,.9);
+  border-bottom:1px solid var(--border);
+  backdrop-filter:blur(12px);
+  flex-shrink:0;
+  z-index:10;
+}
+.tb-logo{
+  width:32px;height:32px;border-radius:8px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;font-weight:800;color:#fff;letter-spacing:-.5px;
+}
+#topbar h1{font-size:15px;font-weight:700;flex:1;color:var(--text)}
+.tb-badge{
+  font-size:10px;font-weight:700;letter-spacing:1px;
+  padding:3px 8px;border-radius:4px;
+  background:rgba(255,100,60,.15);color:#ff7050;
+  border:1px solid rgba(255,100,60,.3);
+}
+.tb-link{
+  color:var(--text-dim);font-size:13px;text-decoration:none;
+  transition:color .15s;
+}
+.tb-link:hover{color:var(--accent)}
+
+/* ── layout ─────────────────────────────────────────────────────────── */
+#layout{
+  display:flex;flex:1;overflow:hidden;
+}
+
+/* ── sidebar ─────────────────────────────────────────────────────────── */
+#sidebar{
+  width:300px;flex-shrink:0;
+  background:var(--surface);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;
+  overflow:hidden;
+}
+#sidebar-inner{
+  flex:1;overflow-y:auto;padding:14px;
+  display:flex;flex-direction:column;gap:12px;
+}
+#sidebar-inner::-webkit-scrollbar{width:4px}
+#sidebar-inner::-webkit-scrollbar-track{background:transparent}
+#sidebar-inner::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+.s-section-label{
+  font-size:10px;font-weight:700;letter-spacing:1.2px;
+  text-transform:uppercase;color:var(--text-dim);
+  margin-bottom:4px;
+}
+
+/* bot cards */
+#bot-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;
+}
+.bot-card{
+  background:var(--surface2);
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:8px 10px;
+  cursor:pointer;
+  transition:border-color .15s, background .15s;
+  position:relative;
+}
+.bot-card:hover{border-color:var(--accent);background:rgba(0,212,170,.05)}
+.bot-card.active{
+  border-color:var(--accent);
+  background:rgba(0,212,170,.08);
+}
+.bc-emoji{font-size:18px;margin-bottom:3px;display:block}
+.bc-name{font-size:11px;font-weight:700;color:var(--text)}
+.bc-desc{font-size:9.5px;color:var(--text-dim);line-height:1.3;margin-top:2px}
+.bc-dot{
+  position:absolute;top:6px;right:6px;
+  width:7px;height:7px;border-radius:50%;
+  background:var(--border);
+}
+.bc-dot.idle    {background:#444}
+.bc-dot.running {background:var(--gold);box-shadow:0 0 6px var(--gold)}
+.bc-dot.done    {background:var(--green);box-shadow:0 0 6px var(--green)}
+.bc-dot.error   {background:var(--red);box-shadow:0 0 6px var(--red)}
+
+/* source selector */
+.source-tabs{
+  display:flex;gap:4px;
+  background:var(--surface2);
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:3px;
+}
+.src-tab{
+  flex:1;padding:5px 0;font-size:11px;font-weight:600;
+  border:none;border-radius:6px;cursor:pointer;
+  background:transparent;color:var(--text-dim);
+  transition:background .15s,color .15s;
+}
+.src-tab.active{
+  background:var(--accent);color:#000;
+}
+
+/* params */
+.param-row{margin-bottom:10px}
+.param-row:last-child{margin-bottom:0}
+.param-header{
+  display:flex;justify-content:space-between;align-items:baseline;
+  margin-bottom:4px;
+}
+.param-label{font-size:11px;color:var(--text-dim)}
+.param-val{
+  font-size:12px;font-weight:700;color:var(--accent);
+  min-width:40px;text-align:right;
+}
+.param-slider{
+  -webkit-appearance:none;appearance:none;
+  width:100%;height:4px;border-radius:2px;
+  background:var(--border);outline:none;cursor:pointer;
+}
+.param-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:14px;height:14px;border-radius:50%;
+  background:var(--accent);cursor:pointer;
+  box-shadow:0 0 6px rgba(0,212,170,.5);
+}
+.param-slider::-moz-range-thumb{
+  width:14px;height:14px;border-radius:50%;
+  background:var(--accent);cursor:pointer;border:none;
+}
+.param-note{
+  font-size:9px;color:var(--text-dim);
+  font-style:italic;margin-top:6px;line-height:1.4;
+}
+
+/* run button */
+#run-btn{
+  width:100%;padding:11px;
+  background:linear-gradient(135deg,var(--accent),#00a882);
+  border:none;border-radius:8px;
+  color:#001a12;font-size:13px;font-weight:800;
+  cursor:pointer;letter-spacing:.3px;
+  transition:transform .1s,box-shadow .1s;
+  box-shadow:0 2px 12px rgba(0,212,170,.3);
+}
+#run-btn:hover{transform:translateY(-1px);box-shadow:0 4px 18px rgba(0,212,170,.45)}
+#run-btn:active{transform:translateY(0)}
+#run-btn:disabled{
+  background:#333;color:#666;cursor:not-allowed;
+  transform:none;box-shadow:none;
+}
+
+/* metrics */
+.metric-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:6px;
+}
+.metric-card{
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:8px;padding:8px 10px;
+}
+.mc-label{font-size:9px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-dim);margin-bottom:3px}
+.mc-val{font-size:18px;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
+.mc-val.pos{color:var(--green)}
+.mc-val.neg{color:var(--red)}
+.mc-val.neu{color:var(--text)}
+.metric-wide{grid-column:1/-1}
+
+/* gates */
+.gates-row{
+  display:flex;gap:6px;
+}
+.gate-pill{
+  flex:1;padding:5px 4px;border-radius:6px;
+  border:1px solid var(--border);background:var(--surface2);
+  text-align:center;
+  font-size:10px;font-weight:700;letter-spacing:.5px;
+  color:var(--text-dim);
+  transition:background .2s,border-color .2s,color .2s;
+}
+.gate-pill.pass{
+  background:rgba(63,185,80,.12);
+  border-color:rgba(63,185,80,.4);
+  color:var(--green);
+}
+.gate-pill.fail{
+  background:rgba(248,81,73,.1);
+  border-color:rgba(248,81,73,.3);
+  color:var(--red);
+}
+
+/* verdict */
+#verdict-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:6px 12px;border-radius:8px;
+  font-size:12px;font-weight:700;letter-spacing:.5px;
+  background:var(--surface2);border:1px solid var(--border);
+  color:var(--text-dim);
+  transition:all .25s;
+}
+#verdict-badge.promising{
+  background:rgba(63,185,80,.1);border-color:rgba(63,185,80,.4);color:var(--green);
+}
+#verdict-badge.noise{
+  background:rgba(248,81,73,.1);border-color:rgba(248,81,73,.3);color:var(--red);
+}
+#verdict-badge.cost-fragile{
+  background:rgba(227,179,65,.1);border-color:rgba(227,179,65,.4);color:var(--gold);
+}
+#verdict-badge.insufficient-sample{
+  background:rgba(88,166,255,.1);border-color:rgba(88,166,255,.4);color:var(--blue);
+}
+
+/* ── main panel ──────────────────────────────────────────────────────── */
+#main{
+  flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:16px;
+  padding:16px;
+}
+#main::-webkit-scrollbar{width:5px}
+#main::-webkit-scrollbar-track{background:transparent}
+#main::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+.panel{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  overflow:hidden;
+}
+.panel-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 14px;
+  border-bottom:1px solid var(--border);
+}
+.panel-head h2{font-size:12px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px}
+.panel-body{padding:14px}
+
+/* status bar */
+#status-bar{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 14px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+}
+#status-dot{
+  width:10px;height:10px;border-radius:50%;
+  background:var(--border);flex-shrink:0;
+}
+#status-dot.idle    {background:#555}
+#status-dot.running {background:var(--gold);box-shadow:0 0 8px var(--gold);animation:pulse 1s infinite}
+#status-dot.done    {background:var(--green);box-shadow:0 0 8px var(--green)}
+#status-dot.error   {background:var(--red);box-shadow:0 0 8px var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+#status-text{font-size:13px;color:var(--text);flex:1}
+#status-src{font-size:11px;color:var(--text-dim)}
+
+/* chart */
+#chart{height:280px;width:100%}
+
+/* trade log */
+.trade-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.trade-table th{
+  padding:6px 10px;text-align:left;
+  color:var(--text-dim);font-weight:600;
+  border-bottom:1px solid var(--border);
+  font-size:10px;text-transform:uppercase;letter-spacing:.8px;
+}
+.trade-table td{
+  padding:6px 10px;border-bottom:1px solid rgba(48,54,61,.5);
+  font-variant-numeric:tabular-nums;
+}
+.trade-table tr:last-child td{border-bottom:none}
+.trade-table .pnl-pos{color:var(--green);font-weight:700}
+.trade-table .pnl-neg{color:var(--red);font-weight:700}
+.trade-empty{
+  text-align:center;padding:18px;
+  color:var(--text-dim);font-size:12px;font-style:italic;
+}
+
+/* story */
+#story-text{
+  font-size:12.5px;line-height:1.7;color:var(--text-dim);
+}
+#story-text strong{color:var(--text)}
+#story-text .highlight{
+  color:var(--accent);font-weight:700;
+}
+#story-text .warn{color:var(--gold);font-weight:600}
+#story-text .bad{color:var(--red);font-weight:600}
+#story-text .good{color:var(--green);font-weight:600}
+.story-idle{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:32px 0;gap:10px;
+}
+.story-idle .si-icon{font-size:36px}
+.story-idle .si-title{font-size:14px;font-weight:700;color:var(--text)}
+.story-idle .si-sub{font-size:12px;color:var(--text-dim);text-align:center;max-width:320px;line-height:1.5}
+
+/* mobile */
+@media(max-width:700px){
+  #sidebar{width:100%;border-right:none;border-bottom:1px solid var(--border);max-height:50dvh}
+  #layout{flex-direction:column}
+}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <div class="tb-logo">TL</div>
+  <h1>Bot Lab</h1>
+  <span class="tb-badge">PAPER ONLY</span>
+  <a class="tb-link" href="/">&#8592; Dashboard</a>
+</div>
+
+<div id="layout">
+
+  <!-- ── Sidebar ─────────────────────────────────────────────── -->
+  <div id="sidebar">
+    <div id="sidebar-inner">
+
+      <!-- Bot selector -->
+      <div>
+        <p class="s-section-label">Select Bot</p>
+        <div id="bot-grid">
+          <div class="bot-card active" data-id="bot1">
+            <span class="bc-dot idle" id="dot-bot1"></span>
+            <span class="bc-emoji">📈</span>
+            <div class="bc-name">SMA Trend</div>
+            <div class="bc-desc">Golden/death cross</div>
+          </div>
+          <div class="bot-card" data-id="bot2">
+            <span class="bc-dot idle" id="dot-bot2"></span>
+            <span class="bc-emoji">🔄</span>
+            <div class="bc-name">RSI Rev</div>
+            <div class="bc-desc">Oversold reversal</div>
+          </div>
+          <div class="bot-card" data-id="bot3">
+            <span class="bc-dot idle" id="dot-bot3"></span>
+            <span class="bc-emoji">🚀</span>
+            <div class="bc-name">Breakout</div>
+            <div class="bc-desc">Donchian + ATR stop</div>
+          </div>
+          <div class="bot-card" data-id="bot4">
+            <span class="bc-dot idle" id="dot-bot4"></span>
+            <span class="bc-emoji">📊</span>
+            <div class="bc-name">PEAD</div>
+            <div class="bc-desc">Earnings drift</div>
+          </div>
+          <div class="bot-card" data-id="bot5">
+            <span class="bc-dot idle" id="dot-bot5"></span>
+            <span class="bc-emoji">⚖️</span>
+            <div class="bc-name">Vol Target</div>
+            <div class="bc-desc">Risk-parity sizing</div>
+          </div>
+          <div class="bot-card" data-id="bot6">
+            <span class="bc-dot idle" id="dot-bot6"></span>
+            <span class="bc-emoji">⚡</span>
+            <div class="bc-name">Stat Arb</div>
+            <div class="bc-desc">Pairs cointegration</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Data source -->
+      <div>
+        <p class="s-section-label">Data Source</p>
+        <div class="source-tabs" id="src-tabs">
+          <button class="src-tab active" data-src="gld">GLD CSV</button>
+          <button class="src-tab" data-src="garch">GARCH</button>
+          <button class="src-tab" data-src="synthetic">Synthetic</button>
+        </div>
+      </div>
+
+      <!-- Params -->
+      <div id="params-wrap">
+        <p class="s-section-label">Parameters</p>
+        <div id="params-inner"><!-- injected by JS --></div>
+      </div>
+
+      <!-- Run button -->
+      <button id="run-btn" onclick="runBot()">&#9654;  Run Backtest</button>
+
+      <!-- KPI metrics -->
+      <div>
+        <p class="s-section-label">Results</p>
+        <div class="metric-grid">
+          <div class="metric-card">
+            <div class="mc-label">Total Return</div>
+            <div class="mc-val" id="m-ret">—</div>
+          </div>
+          <div class="metric-card">
+            <div class="mc-label">CAGR</div>
+            <div class="mc-val" id="m-cagr">—</div>
+          </div>
+          <div class="metric-card">
+            <div class="mc-label">Sharpe</div>
+            <div class="mc-val" id="m-sharpe">—</div>
+          </div>
+          <div class="metric-card">
+            <div class="mc-label">Max Drawdown</div>
+            <div class="mc-val" id="m-dd">—</div>
+          </div>
+          <div class="metric-card metric-wide">
+            <div class="mc-label">Trades &nbsp;/&nbsp; Win Rate</div>
+            <div class="mc-val" id="m-trades">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Honesty gates -->
+      <div>
+        <p class="s-section-label">Honesty Gates</p>
+        <div class="gates-row">
+          <div class="gate-pill" id="g1">G1<br><span style="font-size:9px;font-weight:400">vs B&H</span></div>
+          <div class="gate-pill" id="g2">G2<br><span style="font-size:9px;font-weight:400">2× cost</span></div>
+          <div class="gate-pill" id="g3">G3<br><span style="font-size:9px;font-weight:400">sweep</span></div>
+          <div class="gate-pill" id="g4">G4<br><span style="font-size:9px;font-weight:400">sample</span></div>
+        </div>
+      </div>
+
+      <!-- Verdict -->
+      <div>
+        <p class="s-section-label">Verdict</p>
+        <div id="verdict-badge">&#x2013; awaiting run</div>
+      </div>
+
+    </div><!-- /sidebar-inner -->
+  </div><!-- /sidebar -->
+
+  <!-- ── Main panel ──────────────────────────────────────────── -->
+  <div id="main">
+
+    <!-- Status bar -->
+    <div id="status-bar">
+      <div id="status-dot" class="idle"></div>
+      <span id="status-text">Select a bot and press Run Backtest</span>
+      <span id="status-src"></span>
+    </div>
+
+    <!-- Equity chart -->
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Equity Curve</h2>
+        <span id="chart-caption" style="font-size:11px;color:var(--text-dim)"></span>
+      </div>
+      <div class="panel-body" style="padding:8px">
+        <div id="chart"></div>
+      </div>
+    </div>
+
+    <!-- Trade log -->
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Recent Trades</h2>
+        <span style="font-size:11px;color:var(--text-dim)">last 5</span>
+      </div>
+      <div class="panel-body" style="padding:0">
+        <div id="trade-log"></div>
+      </div>
+    </div>
+
+    <!-- Bot story -->
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Analysis</h2>
+      </div>
+      <div class="panel-body">
+        <div id="story-text">
+          <div class="story-idle">
+            <span class="si-icon">🔬</span>
+            <span class="si-title">Bot Lab Ready</span>
+            <span class="si-sub">Select a strategy above, choose a data source, and press Run Backtest. Results appear here with a full honesty audit.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /main -->
+
+</div><!-- /layout -->
+
+<script>
+"use strict";
+
+// ── Bot definitions ───────────────────────────────────────────────────────
+const BOTS = {
+  bot1: {
+    name: "SMA Trend", emoji: "📈",
+    full: "SMA Crossover 50/200",
+    thesis: "The golden cross (50-day MA rising above 200-day MA) is one of the most-cited technical signals. The key question: does it beat a passive index after real transaction costs?",
+    params: [
+      { id:"fast", label:"Fast MA", min:10,  max:100, step:5,  def:50,   fmt:v=>v+"d" },
+      { id:"slow", label:"Slow MA", min:100, max:400, step:25, def:200,  fmt:v=>v+"d" },
+    ],
+  },
+  bot2: {
+    name: "RSI Rev", emoji: "🔄",
+    full: "RSI Mean Reversion",
+    thesis: "RSI below 30 signals panic selling; the strategy bets on a bounce. Mean-reversion edges are typically short-lived and highly sensitive to the exit threshold.",
+    params: [
+      { id:"period",      label:"RSI Period",     min:5,  max:30, step:1,   def:14, fmt:v=>v+"d" },
+      { id:"entry_thresh",label:"Entry RSI ≤",    min:10, max:40, step:5,   def:30, fmt:v=>v },
+      { id:"exit_thresh", label:"Exit RSI ≥",     min:40, max:70, step:5,   def:50, fmt:v=>v },
+    ],
+  },
+  bot3: {
+    name: "Breakout", emoji: "🚀",
+    full: "Donchian Breakout 20d + ATR Stop",
+    thesis: "Price breaking to a 20-day high is a classic momentum trigger. The ATR trailing stop controls downside. The honesty gate checks whether this edge survives 2× slippage — breakout strategies are notoriously cost-sensitive.",
+    params: [
+      { id:"lookback",     label:"Lookback",       min:5,  max:60, step:5,  def:20,  fmt:v=>v+"d" },
+      { id:"stop_atr_mult",label:"ATR Stop Mult",  min:1,  max:5,  step:.5, def:2.0, fmt:v=>v.toFixed(1)+"×" },
+    ],
+  },
+  bot4: {
+    name: "PEAD", emoji: "📊",
+    full: "Post-Earnings Announcement Drift",
+    thesis: "Academic literature (Ball & Brown 1968) documents systematic under-reaction to earnings surprises. PEAD exploits this drift over a holding window of 3–10 days. Trade frequency is low so the sample adequacy gate (G4) is the binding constraint.",
+    params: [
+      { id:"hold_days", label:"Hold Days",      min:2,  max:20,  step:1,    def:5,    fmt:v=>v+"d" },
+      { id:"threshold", label:"Surprise Thresh",min:.01,max:.15, step:.01,  def:.05,  fmt:v=>(v*100).toFixed(0)+"%" },
+    ],
+  },
+  bot5: {
+    name: "Vol Target", emoji: "⚖️",
+    full: "Volatility Targeting 10%",
+    thesis: "Rather than predicting direction, this strategy sizes positions to maintain a constant target volatility. It reduces exposure in turbulent regimes and levers up in calm ones. Note: this is a position-sizing rule, not an alpha source — compare it to B&H carefully.",
+    params: [
+      { id:"target_vol", label:"Target Vol",  min:.05, max:.30, step:.01, def:.10, fmt:v=>(v*100).toFixed(0)+"%" },
+      { id:"window",     label:"Vol Window",  min:5,   max:60,  step:5,   def:20,  fmt:v=>v+"d" },
+    ],
+  },
+  bot6: {
+    name: "Stat Arb", emoji: "⚡",
+    full: "Statistical Arbitrage (Pairs)",
+    thesis: "Two cointegrated assets share a common stochastic trend. When the spread diverges beyond its historical z-score, the trade bets on convergence. The harness uses a synthetic cointegrated pair to ensure a known ground truth — real pairs must first pass the ADF cointegration test.",
+    params: [], // no user params — uses synthetic cointegrated pair
+    note: "Stat Arb runs on a synthetic cointegrated pair generated by the server. No parameters to tune.",
+  },
+};
+
+// ── State ─────────────────────────────────────────────────────────────────
+let selectedBot   = "bot1";
+let selectedSrc   = "gld";
+let pollTimer     = null;
+let chartPlotted  = false;
+
+// ── Bot card selection ────────────────────────────────────────────────────
+document.querySelectorAll(".bot-card").forEach(card => {
+  card.addEventListener("click", () => {
+    document.querySelectorAll(".bot-card").forEach(c => c.classList.remove("active"));
+    card.classList.add("active");
+    selectedBot = card.dataset.id;
+    renderParams(selectedBot);
+  });
+});
+
+// ── Source tab selection ──────────────────────────────────────────────────
+document.querySelectorAll(".src-tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".src-tab").forEach(t => t.classList.remove("active"));
+    tab.classList.add("active");
+    selectedSrc = tab.dataset.src;
+  });
+});
+
+// ── Param rendering ───────────────────────────────────────────────────────
+function renderParams(botId) {
+  const bot  = BOTS[botId];
+  const wrap = document.getElementById("params-inner");
+  if (!bot.params.length) {
+    wrap.innerHTML = `<p class="param-note">${bot.note || "No configurable parameters."}</p>`;
+    return;
+  }
+  wrap.innerHTML = bot.params.map(p => `
+    <div class="param-row">
+      <div class="param-header">
+        <span class="param-label">${p.label}</span>
+        <span class="param-val" id="pval-${p.id}">${p.fmt(p.def)}</span>
+      </div>
+      <input class="param-slider" type="range"
+        id="pslider-${p.id}"
+        min="${p.min}" max="${p.max}" step="${p.step}" value="${p.def}"
+        oninput="document.getElementById('pval-${p.id}').textContent=BOTS[selectedBot].params.find(x=>x.id==='${p.id}').fmt(+this.value)">
+    </div>
+  `).join("") + `<p class="param-note">Note: parameters are shown for sensitivity awareness. The backtest uses the displayed values as reference — sweep them to understand robustness.</p>`;
+}
+renderParams("bot1");
+
+// ── Run backtest ──────────────────────────────────────────────────────────
+async function runBot() {
+  const btn = document.getElementById("run-btn");
+  btn.disabled = true;
+  btn.textContent = "Starting…";
+  setStatus("running", `Running ${BOTS[selectedBot].name}…`, selectedSrc);
+
+  try {
+    const res = await fetch(`/api/run/${selectedBot}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: selectedSrc }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    btn.textContent = "Running…";
+    startPoll();
+  } catch (err) {
+    setStatus("error", err.message, "");
+    btn.disabled = false;
+    btn.textContent = "▶  Run Backtest";
+  }
+}
+
+// ── Polling ───────────────────────────────────────────────────────────────
+function startPoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(pollStatus, 1200);
+}
+
+async function pollStatus() {
+  try {
+    const res = await fetch(`/api/status?bot_id=${selectedBot}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    handleStatus(data);
+  } catch (_) {}
+}
+
+function handleStatus(d) {
+  const btn = document.getElementById("run-btn");
+
+  // Update status dot on bot card
+  const dot = document.getElementById(`dot-${d.bot_id}`);
+  if (dot) { dot.className = "bc-dot " + d.status; }
+
+  if (d.status === "running") {
+    setStatus("running", `Running ${d.name}…`, d.source);
+    return;
+  }
+
+  // Done or error — stop polling
+  clearInterval(pollTimer);
+  pollTimer = null;
+  btn.disabled = false;
+  btn.textContent = "▶  Run Backtest";
+
+  if (d.status === "error") {
+    setStatus("error", "Error: " + d.error, d.source);
+    return;
+  }
+
+  if (d.status === "done") {
+    setStatus("done", `${d.name} — backtest complete`, d.source);
+    renderMetrics(d.metrics);
+    renderGates(d.gates);
+    renderVerdict(d.verdict);
+    renderChart(d);
+    renderTrades(d.last_trades);
+    renderStory(d);
+  }
+}
+
+// ── Status bar ────────────────────────────────────────────────────────────
+function setStatus(state, text, src) {
+  const dot  = document.getElementById("status-dot");
+  const txt  = document.getElementById("status-text");
+  const srct = document.getElementById("status-src");
+  dot.className = "idle running done error".split(" ").reduce((acc, c) => {
+    return acc.replace(c, "");
+  }, dot.className).trim() + " " + state;
+  dot.className = state; // reset then set
+  dot.className = ""; dot.className = state;
+  txt.textContent  = text;
+  srct.textContent = src ? "source: " + src : "";
+}
+setStatus("idle","","");
+
+// ── Metrics ───────────────────────────────────────────────────────────────
+function renderMetrics(m) {
+  function fmtPct(v) { return v !== null && v !== undefined ? (v*100).toFixed(1)+"%" : "—"; }
+  function fmtF(v,d=2) { return v !== null && v !== undefined ? (+v).toFixed(d) : "—"; }
+
+  function setM(id, val, colorize) {
+    const el = document.getElementById(id);
+    el.textContent = val;
+    el.className = "mc-val";
+    if (colorize && typeof colorize === "number") {
+      el.classList.add(colorize > 0 ? "pos" : colorize < 0 ? "neg" : "neu");
+    }
+  }
+
+  const ret = m.pnl_pct;
+  setM("m-ret",    fmtPct(ret),           ret);
+  setM("m-cagr",   fmtPct(m.cagr),        m.cagr);
+  setM("m-sharpe", fmtF(m.sharpe),         m.sharpe);
+  setM("m-dd",     "-" + fmtPct(m.max_drawdown), -1);
+  const trEl = document.getElementById("m-trades");
+  const wr = m.win_rate ? (m.win_rate*100).toFixed(0)+"%" : "—";
+  trEl.textContent = `${m.num_trades} / ${wr}`;
+  trEl.className = "mc-val";
+}
+
+// ── Honesty gates ─────────────────────────────────────────────────────────
+function renderGates(gates) {
+  ["g1","g2","g3","g4"].forEach(g => {
+    const el = document.getElementById(g);
+    el.className = "gate-pill " + (gates[g] ? "pass" : "fail");
+  });
+}
+
+// ── Verdict ───────────────────────────────────────────────────────────────
+const VERDICT_LABELS = {
+  "promising":           "✓ Promising",
+  "noise":               "✗ Noise",
+  "cost-fragile":        "⚠ Cost-Fragile",
+  "insufficient-sample": "○ Thin Sample",
+  "":                    "— Awaiting run",
+};
+function renderVerdict(v) {
+  const el = document.getElementById("verdict-badge");
+  el.className = v ? "gate-pill " + v : "gate-pill"; // reuse pill; use verdict-badge element
+  el.id = "verdict-badge";
+  el.className = "";
+  el.id = "verdict-badge";
+  el.setAttribute("class", v || "");
+  el.textContent = VERDICT_LABELS[v] || v;
+}
+
+// ── Equity chart ──────────────────────────────────────────────────────────
+const CHART_LAYOUT = {
+  paper_bgcolor: "rgba(0,0,0,0)",
+  plot_bgcolor:  "rgba(0,0,0,0)",
+  margin: { t:8, r:12, b:40, l:52 },
+  font: { family:"'Segoe UI',system-ui,sans-serif", color:"#8b949e", size:11 },
+  xaxis: {
+    showgrid:false, zeroline:false,
+    tickfont:{color:"#8b949e",size:10},
+    linecolor:"#30363d",
+  },
+  yaxis: {
+    showgrid:true, gridcolor:"rgba(48,54,61,.5)", zeroline:false,
+    tickfont:{color:"#8b949e",size:10},
+    tickformat:"$,.0f",
+    linecolor:"#30363d",
+  },
+  showlegend:false,
+  hovermode:"x unified",
+  hoverlabel:{ bgcolor:"#21262d", bordercolor:"#30363d", font:{color:"#e6edf3",size:11} },
+};
+
+function renderChart(d) {
+  const eq    = d.equity;
+  const color = d.metrics.pnl_pct >= 0 ? "#3fb950" : "#f85149";
+  const fill  = d.metrics.pnl_pct >= 0 ? "rgba(63,185,80,.12)" : "rgba(248,81,73,.1)";
+
+  const trace = {
+    type: "scatter",
+    mode: "lines",
+    x: eq.dates,
+    y: eq.values,
+    line: { color, width:2, shape:"spline", smoothing:0.3 },
+    fill: "tozeroy",
+    fillcolor: fill,
+    hovertemplate: "%{x}<br><b>$%{y:,.0f}</b><extra></extra>",
+  };
+
+  const cap = document.getElementById("chart-caption");
+  cap.textContent = `${d.name} · ${eq.dates[0]} → ${eq.dates[eq.dates.length-1]}`;
+
+  if (!chartPlotted) {
+    Plotly.newPlot("chart", [trace], CHART_LAYOUT, { responsive:true, displayModeBar:false });
+    chartPlotted = true;
+  } else {
+    Plotly.react("chart", [trace], CHART_LAYOUT);
+  }
+}
+
+// ── Trade log ─────────────────────────────────────────────────────────────
+function renderTrades(trades) {
+  const wrap = document.getElementById("trade-log");
+  if (!trades || !trades.length) {
+    wrap.innerHTML = `<p class="trade-empty">No trades recorded</p>`;
+    return;
+  }
+  const rows = trades.map(t => {
+    const cls = t.pnl >= 0 ? "pnl-pos" : "pnl-neg";
+    const sign = t.pnl >= 0 ? "+" : "";
+    const dir  = t.position > 0 ? "LONG" : "SHORT";
+    return `<tr>
+      <td>${t.entry_date}</td>
+      <td>${t.exit_date}</td>
+      <td>${dir}</td>
+      <td class="${cls}">${sign}${(t.pnl*100).toFixed(2)}%</td>
+    </tr>`;
+  }).join("");
+  wrap.innerHTML = `
+    <table class="trade-table">
+      <thead><tr><th>Entry</th><th>Exit</th><th>Dir</th><th>P&amp;L</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+// ── Bot story ─────────────────────────────────────────────────────────────
+const BOT_STORY_TEMPLATES = {
+  bot1: d => {
+    const s = d.metrics.sharpe, ret = d.metrics.pnl_pct, dd = d.metrics.max_drawdown;
+    const pass = d.gates.g1 && d.gates.g2 && d.gates.g3;
+    return `<strong>SMA Crossover 50/200</strong> ${BOTS.bot1.thesis}
+<br><br>
+<strong>What the numbers say:</strong> Total return of <span class="${colorCls(ret)}">${fmtPct(ret)}</span> with a Sharpe of <span class="${colorCls(s)}">${s.toFixed(2)}</span>. Max drawdown was <span class="warn">${fmtPct(-dd)}</span> — expect to sit through ${(dd*100).toFixed(0)}% paper losses before recovery.
+<br><br>
+${pass
+  ? `<span class="good">Gates G1–G3 all passed.</span> The strategy beat buy-and-hold, survived 2× cost stress, and showed parameter stability. That is a notable result — most trend-following strategies fail at least one of these tests on shorter timeframes.`
+  : `<span class="bad">One or more gates failed.</span> A common failure mode for SMA crossover: the death/golden cross fires <em>after</em> the move has already happened — pure momentum lag. Check whether G2 (2× cost) failed; that usually means the strategy is marginal before costs become significant.`
+}`;
+  },
+  bot2: d => {
+    const s = d.metrics.sharpe, ret = d.metrics.pnl_pct;
+    const pass = d.gates.g1 && d.gates.g2;
+    return `<strong>RSI Mean Reversion</strong> ${BOTS.bot2.thesis}
+<br><br>
+<strong>What the numbers say:</strong> Sharpe <span class="${colorCls(s)}">${s.toFixed(2)}</span>, return <span class="${colorCls(ret)}">${fmtPct(ret)}</span>.
+<br><br>
+${pass
+  ? `<span class="good">Passed the cost gates.</span> A mean-reversion strategy surviving 2× slippage is unusual — most revert-to-mean edges are too thin. This may reflect a genuine oversold-bounce pattern in the selected asset.`
+  : `<span class="bad">Failed one or more cost gates.</span> This is the norm for short-term reversals: the edge is real but marginal. After realistic spreads and commissions, the alpha often disappears entirely. The parameter sweep (G3) stability score matters here — if fewer than half the parameter combinations beat buy-and-hold, the in-sample pick is curve-fit.`
+}`;
+  },
+  bot3: d => {
+    const s = d.metrics.sharpe;
+    return `<strong>Donchian Breakout</strong> ${BOTS.bot3.thesis}
+<br><br>
+<strong>What the numbers say:</strong> Sharpe <span class="${colorCls(s)}">${s.toFixed(2)}</span>, ${d.metrics.num_trades} trades over the period.
+<br><br>
+Gate G2 (2× cost stress) is the canonical kill test for breakout strategies. Breakouts require low-latency execution — in a paper-trading context every slippage assumption is optimistic. If G2 fails, the strategy is a real edge only for high-frequency desks with direct market access.`;
+  },
+  bot4: d => {
+    const n = d.metrics.num_trades;
+    return `<strong>Post-Earnings Announcement Drift</strong> ${BOTS.bot4.thesis}
+<br><br>
+<strong>What the numbers say:</strong> ${n} trades. ${n < 30
+  ? `<span class="warn">Fewer than 30 trades — Gate G4 (sample adequacy) likely failed.</span> PEAD is an event-driven strategy; the signal fires only around earnings. On a single ticker over a few years, you may get 10–20 events, which is statistically insufficient to separate skill from luck.`
+  : `<span class="good">${n} trades clears the G4 bar of ≥30.</span> Statistical inferences are starting to be meaningful — though power is still low.`
+}
+<br><br>
+To strengthen this test: run on a universe of stocks across many earnings cycles. A single-asset backtest of PEAD is primarily educational.`;
+  },
+  bot5: d => {
+    const s = d.metrics.sharpe, ret = d.metrics.pnl_pct;
+    return `<strong>Volatility Targeting</strong> ${BOTS.bot5.thesis}
+<br><br>
+<strong>What the numbers say:</strong> Sharpe <span class="${colorCls(s)}">${s.toFixed(2)}</span>, return <span class="${colorCls(ret)}">${fmtPct(ret)}</span>.
+<br><br>
+The correct benchmark for vol-targeting is not "did it beat buy-and-hold returns?" but "did it achieve a better <em>risk-adjusted</em> return for the same drawdown budget?" A Sharpe improvement over B&H with lower max drawdown is a win, even if raw returns trail. Check the drawdown figure against the benchmark.`;
+  },
+  bot6: d => {
+    const s = d.metrics.sharpe;
+    const g1g2 = d.gates.g1 && d.gates.g2;
+    return `<strong>Statistical Arbitrage (Pairs)</strong> ${BOTS.bot6.thesis}
+<br><br>
+<strong>What the numbers say:</strong> Sharpe <span class="${colorCls(s)}">${s.toFixed(2)}</span> on a synthetic cointegrated pair generated with a known mean-reverting spread.
+<br><br>
+${g1g2
+  ? `<span class="good">The strategy found and traded the planted cointegration signal.</span> This validates the harness plumbing. On real data the ADF test decides whether to trade at all — without cointegration, no trades fire.`
+  : `<span class="warn">Gates failed even on a synthetic cointegrated pair.</span> This is unexpected and may indicate the spread half-life was too long for profitable exploitation within the test window, or that costs exceeded the convergence profit.`
+}
+<br><br>
+Gate G3 (parameter sweep stability) is critical here — hedge ratio and z-score threshold must remain profitable across a wide range to guard against spurious cointegration.`;
+  },
+};
+
+function colorCls(v) { return v > 0 ? "good" : v < 0 ? "bad" : ""; }
+function fmtPct(v)    { return v !== null ? (v*100).toFixed(1)+"%" : "—"; }
+
+function renderStory(d) {
+  const wrap = document.getElementById("story-text");
+  const tpl  = BOT_STORY_TEMPLATES[d.bot_id];
+  if (!tpl) { wrap.textContent = "No analysis available."; return; }
+  wrap.innerHTML = tpl(d);
+}
+
+// ── Initialise: fetch current status for all bots ─────────────────────────
+(async function init() {
+  try {
+    const res = await fetch("/api/status");
+    if (!res.ok) return;
+    const all = await res.json();
+    Object.values(all).forEach(d => {
+      const dot = document.getElementById(`dot-${d.bot_id}`);
+      if (dot) dot.className = "bc-dot " + d.status;
+    });
+    // If selected bot already has results, show them
+    const cur = all[selectedBot];
+    if (cur && cur.status === "done") {
+      setStatus("done", `${cur.name} — previous run`, cur.source);
+      renderMetrics(cur.metrics);
+      renderGates(cur.gates);
+      renderVerdict(cur.verdict);
+      renderChart(cur);
+      renderTrades(cur.last_trades);
+      renderStory(cur);
+    } else if (cur && cur.status === "running") {
+      setStatus("running", `${cur.name} is running…`, cur.source);
+      document.getElementById("run-btn").disabled = true;
+      document.getElementById("run-btn").textContent = "Running…";
+      startPoll();
+    }
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>
