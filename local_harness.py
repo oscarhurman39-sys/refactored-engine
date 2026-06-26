@@ -13,7 +13,7 @@ Covers:
 
 Guiding principle: Every backtest is guilty until proven innocent.
 
-Install: pip install yfinance backtesting scikit-learn matplotlib pandas numpy
+Install: pip install yfinance backtesting scikit-learn matplotlib pandas numpy statsmodels
 """
 
 import warnings
@@ -32,17 +32,16 @@ from sklearn.ensemble import RandomForestClassifier
 # 0. CONFIGURATION
 # =============================================================================
 TICKER          = "SPY"
+PAIRS_TICKER    = "IVV"          # cointegrated pair for PairsTrading (Fix 1)
 START_DATE      = "2005-01-01"
 END_DATE        = "2023-12-31"
+TRAIN_END       = "2018-12-31"   # Fix 3: all tuning/sweeps run on data up to here only
+TEST_START      = "2019-01-01"   # Fix 3: final evaluation on this slice — never touched during dev
 INITIAL_CASH    = 10_000
 COMMISSION      = 0.001   # 0.1% per trade
 SLIPPAGE        = 0.0005  # 0.05% per trade
-# FIX 2: SLIPPAGE was defined but never used. Add it to commission so it's
-#         actually reflected in every Backtest() call.
-EFFECTIVE_COMMISSION = COMMISSION + SLIPPAGE
-
-# Walk-forward split: train on first 70%, test on last 30%
-WF_SPLIT = 0.70
+SPREAD_COST     = 0.0002  # Fix 4: 0.02% effective bid-ask spread added to every trade
+EFFECTIVE_COMMISSION = COMMISSION + SLIPPAGE + SPREAD_COST
 
 # =============================================================================
 # 1. DATA LOADING
@@ -54,6 +53,26 @@ def load_data(ticker, start, end):
         df.columns = [c[0] for c in df.columns]
     df = df[['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
     return df
+
+
+def load_data_pair(ticker1: str, ticker2: str, start: str, end: str) -> pd.DataFrame:
+    """
+    Load two tickers for pairs trading.
+
+    Returns a DataFrame with ticker1 as primary OHLCV and ticker2's Close as
+    an extra '{ticker2}_Close' column.  Rows where either series has no data
+    are dropped (inner join).  backtesting.py reads extra columns transparently
+    via self.data.ColumnName inside a Strategy.
+    """
+    print(f"Downloading pair {ticker1}/{ticker2} from {start} to {end}...")
+    df1 = yf.download(ticker1, start=start, end=end, auto_adjust=True)
+    df2 = yf.download(ticker2, start=start, end=end, auto_adjust=True)
+    for df in (df1, df2):
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = [c[0] for c in df.columns]
+    df1 = df1[['Open', 'High', 'Low', 'Close', 'Volume']].dropna()
+    df2 = df2[['Close']].rename(columns={'Close': f'{ticker2}_Close'}).dropna()
+    return df1.join(df2, how='inner').dropna()
 
 # =============================================================================
 # 2. METRICS
@@ -213,38 +232,68 @@ class Breakout(Strategy):
 # 7. BOT 4 — PAIRS TRADING (synthetic spread proxy)
 # =============================================================================
 class PairsTrading(Strategy):
-    z_entry = 2.0
-    z_exit  = 0.5
-    window  = 60
+    """
+    SPY / IVV cointegration pairs trade (Fix 1).
+
+    Requires the backtest DataFrame to contain an 'IVV_Close' column —
+    use load_data_pair('SPY', 'IVV', ...) to produce it.  backtesting.py
+    exposes extra DataFrame columns as self.data.ColumnName.
+
+    Every `recheck_freq` bars, re-estimates the OLS hedge ratio and runs an
+    ADF test; only enters when the pair is cointegrated (p < 0.05).  Trades
+    the spread (IVV − hedge×SPY) with Bollinger Band z-score thresholds.
+
+    Why this is better than the original: the old spread (SPY − SPY.shift(5))
+    is guaranteed to mean-revert by construction — it is always a zero-sum
+    autocorrelation artifact of a single series, not a real market relationship.
+    That produces an inflated, fake "edge" with nothing to discover.
+    """
+    window       = 252   # rolling hedge / ADF estimation window
+    band_window  = 60    # Bollinger window for z-score computation
+    z_entry      = 2.0
+    z_exit       = 0.5
+    recheck_freq = 63    # re-run cointegration test roughly quarterly
 
     def init(self):
-        # FIX 4: fillna(method='bfill') deprecated in pandas 2.x → use .bfill()
-        self.spread = self.I(
-            lambda x: x - pd.Series(x).shift(5).bfill(),
-            self.data.Close,
-            name='Spread',
-        )
-        self.mean = self.I(
-            lambda x: pd.Series(x).rolling(self.window).mean(),
-            self.spread,
-            name='Spread Mean',
-        )
-        self.std = self.I(
-            lambda x: pd.Series(x).rolling(self.window).std(),
-            self.spread,
-            name='Spread Std',
-        )
+        self._day          = 0
+        self._hedge        = 1.0
+        self._cointegrated = False
+        self._last_recheck = -self.recheck_freq  # force check on first eligible bar
 
     def next(self):
-        spread, mean, std = self.spread[-1], self.mean[-1], self.std[-1]
-        if np.isnan(spread) or np.isnan(std) or std == 0:
+        self._day += 1
+        if self._day < self.window:
             return
-        zscore = (spread - mean) / std
+
+        # Periodic cointegration recheck
+        if self._day - self._last_recheck >= self.recheck_freq:
+            spy = pd.Series(list(self.data.Close[-self.window:]))
+            ivv = pd.Series(list(self.data.IVV_Close[-self.window:]))
+            try:
+                self._hedge, _, self._cointegrated = find_cointegrated_pair(spy, ivv)
+            except Exception:
+                self._cointegrated = False
+            self._last_recheck = self._day
+
+        if not self._cointegrated:
+            if self.position:
+                self.position.close()
+            return
+
+        # Spread z-score on recent window
+        spy_w  = np.array(self.data.Close[-self.band_window:])
+        ivv_w  = np.array(self.data.IVV_Close[-self.band_window:])
+        spread = ivv_w - self._hedge * spy_w
+        mean, std = spread.mean(), spread.std()
+        if std == 0:
+            return
+        zscore = (spread[-1] - mean) / std
+
         if not self.position:
-            if zscore > self.z_entry:
-                self.sell()
-            elif zscore < -self.z_entry:
+            if zscore < -self.z_entry:   # spread cheap → expect reversion up → long SPY
                 self.buy()
+            elif zscore > self.z_entry:  # spread rich → expect reversion down → short SPY
+                self.sell()
         elif abs(zscore) < self.z_exit:
             self.position.close()
 
@@ -335,6 +384,86 @@ class MLSignal(Strategy):
             self.buy()
         elif self.position and prob < 0.4:
             self.position.close()
+
+
+class MLSignal_WalkForward(Strategy):
+    """
+    Walk-forward ML signal (Fix 2): model retrained every `retrain_freq` bars
+    using only data visible up to that bar.  No future data leakage.
+
+    Why this beats MLSignal: the original trains once on 70% of the full
+    series, then "tests" on the contiguous 30%.  Any regime-wide pattern
+    the model picks up in the training window bleeds into the test window,
+    and the split point was chosen after looking at full-period results.
+    Here, the model only ever sees history — never today's or tomorrow's return.
+
+    Bugs fixed vs the user-provided version:
+      - self.data.Close[:self.day] doesn't work on backtesting.py _Array;
+        replaced with pd.Series(self.data.Close) which gives all bars to date.
+      - vol10 = r.std() where r is a scalar → NaN; replaced with rolling std.
+      - _feature_vector() now returns None (and is guarded) when any feature
+        is NaN, preventing predict_proba from silently eating garbage inputs.
+    """
+    lookback     = 252   # minimum bars before first training
+    retrain_freq = 63    # retrain roughly quarterly
+    prob_thresh  = 0.60
+
+    def init(self):
+        self._day     = 0
+        self._model   = None
+        self._trained = False
+
+    def next(self):
+        self._day += 1
+        if self._day < self.lookback:
+            return
+
+        if not self._trained or self._day % self.retrain_freq == 0:
+            self._retrain()
+            self._trained = True
+
+        if self._model is None:
+            return
+
+        x = self._feature_vector()
+        if x is None:
+            return
+
+        prob = self._model.predict_proba(x)[0, 1]
+        if not self.position and prob > self.prob_thresh:
+            self.buy()
+        elif self.position and prob < 1 - self.prob_thresh:
+            self.position.close()
+
+    def _retrain(self):
+        # pd.Series(self.data.Close) gives all bars up to current bar
+        close   = pd.Series(self.data.Close)
+        returns = close.pct_change()
+        df = pd.DataFrame({
+            'Return': returns,
+            'SMA20':  close.rolling(20).mean(),
+            'Vol10':  returns.rolling(10).std(),
+        })
+        # Target = sign of next bar's return; after dropna() the last row
+        # (current bar, whose target is future) is removed — no look-ahead.
+        df['Target'] = (returns.shift(-1) > 0).astype(int)
+        df = df.dropna()
+        if len(df) < 50:
+            return
+        X = df[['Return', 'SMA20', 'Vol10']].values
+        y = df['Target'].values
+        self._model = RandomForestClassifier(n_estimators=50, max_depth=3, random_state=42)
+        self._model.fit(X, y)
+
+    def _feature_vector(self):
+        close   = pd.Series(self.data.Close)
+        returns = close.pct_change()
+        r     = returns.iloc[-1]
+        sma20 = close.rolling(20).mean().iloc[-1]
+        vol10 = returns.rolling(10).std().iloc[-1]   # BUG FIX: rolling std, not r.std()
+        if any(np.isnan(v) for v in (r, sma20, vol10)):
+            return None
+        return np.array([[r, sma20, vol10]])
 
 
 def _rsi_series(close: pd.Series, period: int) -> pd.Series:
@@ -435,6 +564,47 @@ def detect_regime(
     # 20 appears in some textbooks but gives more false positives in practice.
     regime = np.where(adx > 25, 'trending', 'choppy')
     return pd.Series(regime, index=close.index)
+
+
+def find_cointegrated_pair(
+    prices1: pd.Series,
+    prices2: pd.Series,
+    window:  int = 252,
+) -> tuple[float, float, bool]:
+    """
+    OLS hedge ratio + ADF cointegration test over the last `window` bars.
+
+    Returns (hedge_ratio, half_life_bars, is_cointegrated).
+    `is_cointegrated` is True when the ADF p-value < 0.05.
+
+    Bugs fixed vs the user-provided version:
+      - AR(1) aligned on common index before regression (dropna on shifted
+        series produces different lengths → misaligned OLS otherwise).
+      - params indexed with .iloc[1] not [1] (avoids label-vs-position
+        ambiguity on a named Series index).
+      - np.log(ar1) guarded: if ar1 ≤ 0 or ≥ 1, half_life → inf (no mean
+        reversion detectable).
+    """
+    import statsmodels.api as sm
+    from statsmodels.tsa.stattools import adfuller
+
+    s1 = prices1.iloc[-window:].reset_index(drop=True)
+    s2 = prices2.iloc[-window:].reset_index(drop=True)
+
+    ols  = sm.OLS(s2, sm.add_constant(s1)).fit()
+    hedge = float(ols.params.iloc[1])   # slope; .iloc avoids label/position mix-up
+
+    spread = s2 - hedge * s1
+    p_val  = adfuller(spread.dropna(), maxlag=1)[1]
+
+    # Half-life from AR(1) on the spread
+    spread_lag = spread.shift(1)
+    aligned    = pd.concat([spread.rename('s'), spread_lag.rename('lag')], axis=1).dropna()
+    ar_fit     = sm.OLS(aligned['s'], sm.add_constant(aligned['lag'])).fit()
+    ar1        = float(ar_fit.params.iloc[1])
+    half_life  = -np.log(2) / np.log(ar1) if 0 < ar1 < 1 else np.inf
+
+    return hedge, half_life, p_val < 0.05
 
 
 # =============================================================================
@@ -884,17 +1054,17 @@ def sensitivity_sweep(data):
 # =============================================================================
 # 12. CROSS-EXAMINATION REPORT
 # =============================================================================
-def generate_report(all_metrics, bench_metrics):
+def generate_report(all_metrics, bench_metrics, period_label: str = "TEST SET"):
     print("\n" + "=" * 90)
-    print("CROSS-EXAMINATION REPORT")
+    print(f"CROSS-EXAMINATION REPORT  [{period_label} — numbers were generated after model was locked]")
     print("=" * 90)
     regimes = {
-        'TrendFollowing': ('Trending',    'Choppy',       'Whipsaw / multiple small losses'),
-        'MeanReversion':  ('Range-bound', 'Trending',     'Falling knife — oversold gets worse'),
-        'Breakout':       ('Vol expand',  'Quiet/choppy', 'False breakouts, death by 1000 cuts'),
-        'PairsTrading':   ('Stable corr', 'Regime break', 'Spread never converges'),
-        'VolTarget':      ('Most',        'Calm bull',    'De-risks at the bottom, lags re-entry'),
-        'MLSignal':       ('(claims all)','Reality',      'Overfitting — IS vs OOS gap'),
+        'TrendFollowing':       ('Trending',    'Choppy',       'Whipsaw / multiple small losses'),
+        'MeanReversion':        ('Range-bound', 'Trending',     'Falling knife — oversold gets worse'),
+        'Breakout':             ('Vol expand',  'Quiet/choppy', 'False breakouts, death by 1000 cuts'),
+        'PairsTrading':         ('Stable corr', 'Regime break', 'Pair decouples, spread never reverts'),
+        'VolTarget':            ('Most',        'Calm bull',    'De-risks at the bottom, lags re-entry'),
+        'MLSignal_WalkForward': ('Varies',      'Reality',      'Walk-fwd noise; small IS/OOS decay expected'),
     }
     print(f"  {'Bot':<16} {'Best Regime':<16} {'Worst Regime':<16} {'Failure Mode':<35} {'Sharpe':>7} {'MaxDD%':>7} {'#Trades':>8}")
     print("  " + "-" * 108)
@@ -921,70 +1091,91 @@ def generate_report(all_metrics, bench_metrics):
 # 13. MAIN
 # =============================================================================
 def main():
-    data = load_data(TICKER, START_DATE, END_DATE)
+    # ── Data ─────────────────────────────────────────────────────────────────
+    data       = load_data(TICKER, START_DATE, END_DATE)
+    pairs_data = load_data_pair(TICKER, PAIRS_TICKER, START_DATE, END_DATE)
 
-    # Walk-forward split for reference
-    n_is = int(len(data) * WF_SPLIT)
-    print(f"\n  Full window: {data.index[0].date()} → {data.index[-1].date()}  ({len(data)} bars)")
-    print(f"  IS  window: {data.index[0].date()} → {data.index[n_is].date()}  ({n_is} bars)")
-    print(f"  OOS window: {data.index[n_is].date()} → {data.index[-1].date()}  ({len(data)-n_is} bars)")
+    train_data  = data.loc[:TRAIN_END]
+    test_data   = data.loc[TEST_START:]
+    train_pairs = pairs_data.loc[:TRAIN_END]
+    test_pairs  = pairs_data.loc[TEST_START:]
 
-    # --- Benchmark ---
-    bench_res    = Backtest(data, BuyAndHold, cash=INITIAL_CASH, commission=EFFECTIVE_COMMISSION).run()
+    print(f"\n  Full   : {data.index[0].date()} → {data.index[-1].date()}  ({len(data)} bars)")
+    print(f"  Train  : {train_data.index[0].date()} → {train_data.index[-1].date()}  ({len(train_data)} bars)  ← dev & tuning here only")
+    print(f"  Test   : {test_data.index[0].date()} → {test_data.index[-1].date()}  ({len(test_data)} bars)  ← untouched until final eval")
+
+    # ── Development on TRAIN only ─────────────────────────────────────────────
+    # All parameter exploration, sensitivity analysis, and walk-forward tuning
+    # must use train_data.  Looking at test_data at this stage is data snooping.
+    print("\n" + "─" * 60)
+    print("[TRAIN] Sensitivity sweep (Bot 1) …")
+    sensitivity_sweep(train_data)
+
+    print("\n[TRAIN] Walk-forward validation (Bot 1) …")
+    wf_eq, wf_res = walk_forward_validation(
+        train_data, TrendFollowing,
+        param_grid={'n_fast': [30, 50, 70], 'n_slow': [150, 200, 250]},
+        train_years=5, step_years=1,
+    )
+    print_walk_forward_results('TrendFollowing', wf_eq, wf_res)
+
+    # ── Final evaluation on UNTOUCHED test set ────────────────────────────────
+    # Run once, report results, done. No tuning after this point.
+    print("\n" + "─" * 60)
+    print(f"[TEST]  Evaluating all bots on held-out {TEST_START} → {END_DATE} …")
+    print("        *** Parameters locked — no tuning after this line ***\n")
+
+    bench_res     = Backtest(test_data, BuyAndHold, cash=INITIAL_CASH, commission=EFFECTIVE_COMMISSION).run()
     bench_metrics = compute_metrics(bench_res)
 
+    # Map: name → (strategy_class, data_slice)
+    # PairsTrading uses pairs_data (SPY OHLCV + IVV_Close column)
+    # MLSignal_WalkForward replaces MLSignal — retrained incrementally, no leak
     strategies = {
-        'TrendFollowing': TrendFollowing,
-        'MeanReversion':  MeanReversion,
-        'Breakout':       Breakout,
-        'PairsTrading':   PairsTrading,
-        'VolTarget':      VolTarget,
-        'MLSignal':       MLSignal,
+        'TrendFollowing':       (TrendFollowing,       test_data),
+        'MeanReversion':        (MeanReversion,        test_data),
+        'Breakout':             (Breakout,             test_data),
+        'PairsTrading':         (PairsTrading,         test_pairs),
+        'VolTarget':            (VolTarget,            test_data),
+        'MLSignal_WalkForward': (MLSignal_WalkForward, test_data),
     }
 
-    all_metrics = {'SPY B&H': bench_metrics}
-    # FIX 7: store result objects so plotting reuses them instead of
-    #         re-running every strategy a second time just to draw the curve.
+    all_metrics    = {'SPY B&H': bench_metrics}
     stored_results = {'SPY B&H': bench_res}
 
-    for name, strat_cls in strategies.items():
-        print(f"\nRunning {name}...")
-        bt = Backtest(data, strat_cls, cash=INITIAL_CASH, commission=EFFECTIVE_COMMISSION)
+    for name, (strat_cls, df) in strategies.items():
+        print(f"  Running {name} …")
+        bt = Backtest(df, strat_cls, cash=INITIAL_CASH, commission=EFFECTIVE_COMMISSION)
         try:
             res = bt.run()
             stored_results[name] = res
             all_metrics[name]    = compute_metrics(res)
             print_comparison_table(name, all_metrics[name], bench_metrics)
         except Exception as exc:
-            print(f"  ERROR in {name}: {exc}")
+            print(f"    ERROR in {name}: {exc}")
             stored_results[name] = None
-            all_metrics[name] = {k: 0 for k in bench_metrics}
+            all_metrics[name]    = {k: 0 for k in bench_metrics}
 
-    # Sliding walk-forward validation for Bot 1 (grid-searches params each window)
-    wf_eq, wf_res = walk_forward_validation(
-        data, TrendFollowing,
-        param_grid={'n_fast': [30, 50, 70], 'n_slow': [150, 200, 250]},
-        train_years=5, step_years=1,
-    )
-    print_walk_forward_results('TrendFollowing', wf_eq, wf_res)
+    generate_report(all_metrics, bench_metrics, period_label=f"TEST {TEST_START}→{END_DATE}")
 
-    # Sensitivity sweep
-    sensitivity_sweep(data)
-
-    # Final report
-    generate_report(all_metrics, bench_metrics)
-
-    # --- Plot (no re-runs) ---
+    # ── Equity curve — test period only ──────────────────────────────────────
     plt.figure(figsize=(14, 7))
-    colors = {'SPY B&H': 'black', 'TrendFollowing': 'blue', 'MeanReversion': 'red',
-              'Breakout': 'green', 'PairsTrading': 'purple', 'VolTarget': 'orange', 'MLSignal': 'brown'}
+    colors = {
+        'SPY B&H':             'black',
+        'TrendFollowing':      'blue',
+        'MeanReversion':       'red',
+        'Breakout':            'green',
+        'PairsTrading':        'purple',
+        'VolTarget':           'orange',
+        'MLSignal_WalkForward':'brown',
+    }
     for name, res in stored_results.items():
         if res is None:
             continue
         lw = 2.5 if name == 'SPY B&H' else 1.2
         plt.plot(res['_equity_curve']['Equity'], label=name,
-                 color=colors.get(name), linewidth=lw, alpha=0.85)
-    plt.title(f'{TICKER} — All Bots vs Benchmark  ({START_DATE} → {END_DATE})')
+                 color=colors.get(name, 'gray'), linewidth=lw, alpha=0.85)
+    plt.title(f'{TICKER} — All Bots vs Benchmark  TEST ONLY ({TEST_START} → {END_DATE})')
     plt.xlabel('Date')
     plt.ylabel('Equity ($)')
     plt.legend()
