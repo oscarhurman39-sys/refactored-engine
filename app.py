@@ -316,6 +316,12 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/room")
+def agent_room():
+    from flask import send_from_directory
+    return send_from_directory("static", "agent-room.html")
+
+
 @app.route("/api/quotes")
 def api_quotes():
     """Live market quotes for GLD, SPY, BTC-USD, XRP-USD, VIX. Cached 5 min."""
