@@ -7,6 +7,7 @@ Exit via a trailing stop at the 20-day low.
 Wins in: volatility expansion, momentum continuation after news.
 Dies in: quiet markets with many false breakouts ("death by a thousand cuts").
 """
+import numpy as np
 import pandas as pd
 
 
@@ -28,16 +29,18 @@ def generate_signals(prices: pd.DataFrame,
     breakout_up = (close > channel_high) & (volume > vol_multiplier * avg_volume)
     trailing_stop = close < channel_low
 
-    position = pd.Series(0.0, index=close.index)
+    entry = breakout_up.values
+    stop  = trailing_stop.values
+    pos   = np.zeros(len(close))
     in_trade = False
-    for i in range(len(close)):
+    for i in range(len(pos)):
         if in_trade:
-            if trailing_stop.iloc[i]:
+            if stop[i]:
                 in_trade = False
-        else:
-            if breakout_up.iloc[i]:
-                in_trade = True
-        position.iloc[i] = 1.0 if in_trade else 0.0
+        elif entry[i]:
+            in_trade = True
+        pos[i] = 1.0 if in_trade else 0.0
+    position = pd.Series(pos, index=close.index)
 
     # Explicit one-bar lag
     return position.shift(1).rename("Bot3_Breakout")

@@ -42,17 +42,19 @@ def generate_signals(prices: pd.DataFrame,
     # Exit: RSI recovered OR price back above MA
     exit_condition = (rsi > rsi_exit) | (close > ma)
 
-    # State machine: hold position until exit condition fires
-    position = pd.Series(0.0, index=close.index)
+    # State machine using numpy arrays (much faster than pandas .iloc loop)
+    entry = entry_condition.values
+    exit_ = exit_condition.values
+    pos = np.zeros(len(close))
     in_trade = False
-    for i in range(len(close)):
+    for i in range(len(pos)):
         if in_trade:
-            if exit_condition.iloc[i]:
+            if exit_[i]:
                 in_trade = False
-        else:
-            if entry_condition.iloc[i]:
-                in_trade = True
-        position.iloc[i] = 1.0 if in_trade else 0.0
+        elif entry[i]:
+            in_trade = True
+        pos[i] = 1.0 if in_trade else 0.0
+    position = pd.Series(pos, index=close.index)
 
     # Explicit one-bar lag
     return position.shift(1).rename("Bot2_MeanRev")

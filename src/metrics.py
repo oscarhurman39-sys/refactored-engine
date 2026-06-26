@@ -53,29 +53,34 @@ def avg_win_loss(trade_returns: pd.Series) -> float:
     return float(wins.mean() / abs(losses.mean()))
 
 
+def calmar(equity: pd.Series) -> float:
+    """Calmar ratio: CAGR / |max drawdown|. Higher = better risk-adjusted return."""
+    dd = max_drawdown(equity)
+    if dd == 0 or np.isnan(dd):
+        return float("nan")
+    return cagr(equity) / abs(dd)
+
+
 def extract_trades(position: pd.Series, daily_returns: pd.Series) -> pd.Series:
     """
     Approximate per-trade returns by grouping consecutive non-zero positions.
     Returns a Series of trade P&L values.
     """
-    trade_rets = []
-    in_trade = False
-    current = 0.0
+    pos = position.values
+    rets = daily_returns.values
+    n = len(pos)
+    active = (pos != 0).astype(np.int8)
 
-    for i, (pos, ret) in enumerate(zip(position, daily_returns)):
-        if pos != 0:
-            current += ret
-            in_trade = True
-        else:
-            if in_trade:
-                trade_rets.append(current)
-                current = 0.0
-                in_trade = False
+    # Find where trades start (0→non-zero) and end (non-zero→0)
+    starts = np.where((active[1:] == 1) & (active[:-1] == 0))[0] + 1
+    ends   = np.where((active[:-1] == 1) & (active[1:] == 0))[0] + 1
 
-    if in_trade:
-        trade_rets.append(current)
+    if active[0]:
+        starts = np.concatenate([[0], starts])
+    if active[-1]:
+        ends = np.concatenate([ends, [n]])
 
-    return pd.Series(trade_rets)
+    return pd.Series([rets[s:e].sum() for s, e in zip(starts, ends)])
 
 
 def summarize(name: str, equity: pd.Series, net_returns: pd.Series,
@@ -87,6 +92,7 @@ def summarize(name: str, equity: pd.Series, net_returns: pd.Series,
         "total_return": float(equity.iloc[-1] / equity.iloc[0] - 1),
         "cagr": cagr(equity),
         "sharpe": sharpe(net_returns),
+        "calmar": calmar(equity),
         "max_drawdown": max_drawdown(equity),
         "win_rate": win_rate(trades),
         "avg_win_loss": avg_win_loss(trades),
@@ -94,19 +100,25 @@ def summarize(name: str, equity: pd.Series, net_returns: pd.Series,
     }
 
 
+def _fmt(val: float, spec: str) -> str:
+    """Format a metric value, returning 'N/A' for NaN."""
+    return format(val, spec) if not (isinstance(val, float) and np.isnan(val)) else "N/A"
+
+
 def print_table(results: list[dict]) -> None:
     """Pretty-print a comparison table to stdout."""
-    headers = ["Strategy", "Tot Ret", "CAGR", "Sharpe", "Max DD", "Win%", "W/L", "N Trades"]
+    headers = ["Strategy", "Tot Ret", "CAGR", "Sharpe", "Calmar", "Max DD", "Win%", "W/L", "N Trades"]
     rows = []
     for r in results:
         rows.append([
             r["name"],
             f"{r['total_return']:+.1%}",
-            f"{r['cagr']:+.1%}",
-            f"{r['sharpe']:.2f}" if not np.isnan(r["sharpe"]) else "N/A",
+            _fmt(r["cagr"], "+.1%"),
+            _fmt(r["sharpe"], ".2f"),
+            _fmt(r.get("calmar", float("nan")), ".2f"),
             f"{r['max_drawdown']:.1%}",
-            f"{r['win_rate']:.1%}" if not np.isnan(r["win_rate"]) else "N/A",
-            f"{r['avg_win_loss']:.2f}" if not np.isnan(r["avg_win_loss"]) else "N/A",
+            _fmt(r["win_rate"], ".1%"),
+            _fmt(r["avg_win_loss"], ".2f"),
             str(r["n_trades"]),
         ])
 

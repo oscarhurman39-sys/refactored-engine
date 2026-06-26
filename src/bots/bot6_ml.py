@@ -141,16 +141,23 @@ def run_walk_forward(
     }
 
 
-def generate_signals(prices: pd.DataFrame, model_type: str = "gbm") -> pd.Series:
-    """Convenience wrapper: run walk-forward and return the signal series."""
-    result = run_walk_forward(prices, model_type=model_type)
+def generate_signals(prices: pd.DataFrame,
+                     result: dict | None = None,
+                     model_type: str = "gbm") -> pd.Series:
+    """Return the signal series, reusing a pre-computed walk-forward result if given."""
+    if result is None:
+        result = run_walk_forward(prices, model_type=model_type)
     return result["signals"].rename("Bot6_ML")
 
 
-def overfitting_report(prices: pd.DataFrame) -> None:
-    """Print the train vs test accuracy gap explicitly."""
-    gbm_result = run_walk_forward(prices, model_type="gbm")
-    lr_result = run_walk_forward(prices, model_type="lr")
+def overfitting_report(prices: pd.DataFrame,
+                       gbm_result: dict | None = None,
+                       lr_result: dict | None = None) -> None:
+    """Print the train vs test accuracy gap. Accepts pre-computed results to avoid re-running."""
+    if gbm_result is None:
+        gbm_result = run_walk_forward(prices, model_type="gbm")
+    if lr_result is None:
+        lr_result = run_walk_forward(prices, model_type="lr")
 
     print("\n=== Bot 6 Overfitting Diagnosis ===")
     print(f"{'Model':<25} {'Train Acc':>10} {'Test Acc':>10} {'Gap':>8}")

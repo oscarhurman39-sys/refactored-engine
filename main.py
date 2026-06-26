@@ -17,6 +17,7 @@ Outputs:
 """
 import os
 import sys
+import time
 import warnings
 
 import matplotlib
@@ -59,9 +60,12 @@ def banner(text: str) -> None:
 
 
 def run_single_bot(name: str, close: pd.Series, signals: pd.Series) -> dict:
+    t0 = time.perf_counter()
     result = run_backtest(close, signals, COMMISSION, SLIPPAGE_BPS)
     metrics = summarize(name, result["equity"], result["net_returns"], result["position"])
     result.update(metrics)
+    print(f"  {name}: CAGR {result['cagr']:+.1%}, Sharpe {result['sharpe']:.2f}, "
+          f"MaxDD {result['max_drawdown']:.1%}  ({time.perf_counter()-t0:.1f}s)")
     return result
 
 
@@ -132,9 +136,15 @@ def main() -> None:
     # ── Bot 6 — ML Signal ───────────────────────────────────────────────────
     banner("Bot 6 — ML Signal (GBM, walk-forward)")
     print("  Running walk-forward (this takes ~30–60s) …")
-    bot6_ml.overfitting_report(spy)
-    sig6 = bot6_ml.generate_signals(spy, model_type="gbm")
+    t0 = time.perf_counter()
+    bot6_gbm = bot6_ml.run_walk_forward(spy, model_type="gbm")
+    bot6_lr  = bot6_ml.run_walk_forward(spy, model_type="lr")
+    print(f"  Walk-forward complete ({time.perf_counter()-t0:.0f}s)")
+    bot6_ml.overfitting_report(spy, gbm_result=bot6_gbm, lr_result=bot6_lr)
+    sig6 = bot6_ml.generate_signals(spy, result=bot6_gbm)
     r6 = run_single_bot("Bot6 ML (GBM)", spy["close"], sig6)
+    r6["_bot6_gbm"] = bot6_gbm   # stash for chart reuse
+    r6["_bot6_lr"]  = bot6_lr
     results.append(r6)
 
     # ── Comparison table ────────────────────────────────────────────────────
@@ -151,7 +161,8 @@ def main() -> None:
     _plot_equity_curves(results)
     _plot_drawdowns(results)
     _plot_sensitivity(spy)
-    _plot_bot6_overfit(spy)
+    r6_cached = next(r for r in results if r["name"] == "Bot6 ML (GBM)")
+    _plot_bot6_overfit(r6_cached["_bot6_gbm"], r6_cached["_bot6_lr"])
 
     print(f"\nCharts saved to: {OUTPUT_DIR}/")
     banner("Done")
@@ -210,8 +221,6 @@ def _plot_equity_curves(results: list[dict]) -> None:
 
 
 def _plot_drawdowns(results: list[dict]) -> None:
-    bench = next(r for r in results if r["name"] == "SPY Buy & Hold")
-
     n_bots = sum(1 for r in results if "equity" in r)
     cols = 3
     rows = (n_bots + cols - 1) // cols
@@ -278,11 +287,7 @@ def _heatmap(df: pd.DataFrame, title: str, ylabel: str, xlabel: str,
     print(f"  Saved: {filename}")
 
 
-def _plot_bot6_overfit(spy: pd.DataFrame) -> None:
-    print("  Running Bot 6 walk-forward for overfit chart …")
-    gbm = bot6_ml.run_walk_forward(spy, model_type="gbm")
-    lr = bot6_ml.run_walk_forward(spy, model_type="lr")
-
+def _plot_bot6_overfit(gbm: dict, lr: dict) -> None:
     fig, ax = plt.subplots(figsize=(10, 5))
     x = np.arange(len(gbm["train_acc_series"]))
     w = 0.35
