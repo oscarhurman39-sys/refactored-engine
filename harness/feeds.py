@@ -163,7 +163,7 @@ class T212Feed(DataFeed):
     ) -> pd.DataFrame:
         raise NotImplementedError(
             "T212Feed is a stub — Trading 212 does not yet provide a public "
-            "REST market-data API.  Use ReplayFeed or EToroFeed instead.  "
+            "REST market-data API.  Use ReplayFeed or AlpacaFeed instead.  "
             "This class will be implemented when the T212 API ships."
         )
 
