@@ -353,6 +353,40 @@ def _true_atr(high, low, close, period: int) -> pd.Series:
     return tr.rolling(period).mean()
 
 
+def _adx_series(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
+    """
+    Wilder's ADX as a numeric Series — for use with backtesting.py's self.I().
+
+    self.I() requires a numeric array, so detect_regime()'s string output
+    cannot be pre-computed as an indicator. Register _adx_series instead and
+    compare to 25 in next() — O(n) total vs O(n²) if detect_regime() is
+    called inside next() on every bar.
+
+    Example
+    -------
+    def init(self):
+        self.adx = self.I(_adx_series, self.data.High, self.data.Low, self.data.Close)
+
+    def next(self):
+        if self.adx[-1] <= 25:   # not trending — skip
+            return
+    """
+    up   = high.diff()
+    down = -low.diff()
+    plus_dm  = pd.Series(np.where((up > down) & (up > 0),  up,   0.0), index=close.index)
+    minus_dm = pd.Series(np.where((down > up) & (down > 0), down, 0.0), index=close.index)
+    tr = pd.concat(
+        [high - low, (high - close.shift()).abs(), (low - close.shift()).abs()],
+        axis=1,
+    ).max(axis=1)
+    alpha    = 1.0 / period
+    atr      = tr.ewm(alpha=alpha, adjust=False).mean()
+    plus_di  = 100 * plus_dm.ewm( alpha=alpha, adjust=False).mean() / atr
+    minus_di = 100 * minus_dm.ewm(alpha=alpha, adjust=False).mean() / atr
+    dx       = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di + 1e-10)
+    return dx.ewm(alpha=alpha, adjust=False).mean()
+
+
 def detect_regime(
     close: pd.Series,
     high:  pd.Series,
@@ -471,28 +505,40 @@ class RiskManagedStrategy(Strategy):
         raise NotImplementedError("Override next() in your subclass.")
 
 
-# Example subclass — RiskManaged Trend Following
+# Example subclass — RiskManaged Trend Following with ADX regime filter
 class RiskManagedTrend(RiskManagedStrategy):
     """
-    Bot 1 logic wrapped in the risk-management base.
-    Each entry is sized to risk 2% of equity on a 2×ATR stop.
+    Bot 1 logic wrapped in the risk-management base, gated by ADX regime filter.
+
+    Entry is skipped unless ADX > 25 (Wilder's "strong trend" threshold).
+    Pre-computing ADX via self.I() is O(n) total; calling detect_regime()
+    inside next() would be O(n²) and cannot use self.I() (string output).
     """
-    n_fast = 50
-    n_slow = 200
+    n_fast     = 50
+    n_slow     = 200
+    adx_period = 14
+    adx_thresh = 25.0
 
     def init(self):
         super().init()   # ← registers ATR indicator
         self.sma_fast = self.I(lambda x: pd.Series(x).rolling(self.n_fast).mean(), self.data.Close)
         self.sma_slow = self.I(lambda x: pd.Series(x).rolling(self.n_slow).mean(), self.data.Close)
+        self.adx = self.I(
+            _adx_series,
+            self.data.High, self.data.Low, self.data.Close,
+            name='ADX',
+        )
 
     def next(self):
         close, fast, slow = self.data.Close[-1], self.sma_fast[-1], self.sma_slow[-1]
-        if np.isnan(fast) or np.isnan(slow):
+        if np.isnan(fast) or np.isnan(slow) or np.isnan(self.adx[-1]):
             return
         if self.position:
             if fast < slow or close < slow:
                 self.position.close()
         elif close > slow and fast > slow:
+            if self.adx[-1] <= self.adx_thresh:   # not trending — skip entry
+                return
             self.risk_buy()   # sized entry instead of self.buy()
 
 
