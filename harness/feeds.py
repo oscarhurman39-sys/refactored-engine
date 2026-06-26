@@ -326,6 +326,162 @@ class T212Feed(DataFeed):
 
 
 # ---------------------------------------------------------------------------
+# 4. AlpacaFeed — Alpaca Data API v2 (read-only, no order execution)
+# ---------------------------------------------------------------------------
+
+_ALPACA_DATA_URL = "https://data.alpaca.markets/v2"
+_ALPACA_CACHE_TTL = 3600  # daily bars don't change intraday
+
+
+class AlpacaFeed(DataFeed):
+    """
+    Fetch OHLCV from the Alpaca Data API v2.  READ-ONLY — no order execution.
+
+    Reads credentials from env vars:
+        ALPACA_API_KEY     — API key ID
+        ALPACA_API_SECRET  — API secret key
+
+    Alpaca Data API v2 reference:
+        GET /v2/stocks/{symbol}/bars
+            ?timeframe=1Day&start=YYYY-MM-DD&end=YYYY-MM-DD&feed=iex
+
+    Free tier (IEX feed) is sufficient for daily OHLCV.  The SIP feed
+    (full consolidated tape) requires a paid subscription.
+
+    Parameters
+    ----------
+    api_key : str | None
+        Override env var ALPACA_API_KEY.
+    api_secret : str | None
+        Override env var ALPACA_API_SECRET.
+    feed : str
+        'iex' (free) or 'sip' (paid).  Default 'iex'.
+    timeout : int
+        HTTP timeout in seconds.
+    """
+
+    def __init__(
+        self,
+        api_key:    Optional[str] = None,
+        api_secret: Optional[str] = None,
+        feed:       str = "iex",
+        timeout:    int = 15,
+    ) -> None:
+        self._key    = api_key    or os.environ.get("ALPACA_API_KEY",    "")
+        self._secret = api_secret or os.environ.get("ALPACA_API_SECRET", "")
+        self._feed   = feed
+        self._timeout = timeout
+        self._cache:    dict = {}
+        self._cache_ts: dict = {}
+
+        if not self._key or not self._secret:
+            raise EnvironmentError(
+                "AlpacaFeed requires ALPACA_API_KEY and ALPACA_API_SECRET "
+                "in .env (see .env.example).  Never hardcode credentials."
+            )
+
+    def fetch(
+        self,
+        ticker: str,
+        start:  str,
+        end:    str,
+        interval: str = "1d",
+    ) -> pd.DataFrame:
+        """
+        Download daily OHLCV for `ticker` from Alpaca Data API v2.
+
+        Alpaca uses standard US equity tickers (e.g. 'SPY', 'AAPL').
+        For crypto use the format 'BTC/USD'.
+        """
+        import urllib.request
+        import urllib.parse
+        import json
+
+        cache_key = f"{ticker}:{start}:{end}:{self._feed}"
+        now = time.time()
+        if (cache_key in self._cache
+                and now - self._cache_ts.get(cache_key, 0) < _ALPACA_CACHE_TTL):
+            return self._cache[cache_key]
+
+        # Alpaca timeframe token for daily bars
+        timeframe = "1Day"
+        params = urllib.parse.urlencode({
+            "timeframe": timeframe,
+            "start":     start,
+            "end":       end,
+            "feed":      self._feed,
+            "limit":     10_000,   # max per page; we handle pagination below
+        })
+        url = f"{_ALPACA_DATA_URL}/stocks/{urllib.parse.quote(ticker)}/bars?{params}"
+
+        bars = []
+        next_page_token = None
+
+        while True:
+            page_url = url
+            if next_page_token:
+                page_url += f"&page_token={urllib.parse.quote(next_page_token)}"
+
+            req = urllib.request.Request(
+                page_url,
+                headers={
+                    "APCA-API-KEY-ID":     self._key,
+                    "APCA-API-SECRET-KEY": self._secret,
+                    "Accept":              "application/json",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                    payload = json.loads(resp.read().decode())
+            except Exception as exc:
+                raise ConnectionError(
+                    f"[AlpacaFeed] Failed to fetch {ticker}: {exc}. "
+                    "Check ALPACA_API_KEY/SECRET in .env and network access."
+                ) from exc
+
+            bars.extend(payload.get("bars") or [])
+            next_page_token = payload.get("next_page_token")
+            if not next_page_token:
+                break
+
+        if not bars:
+            raise ValueError(
+                f"[AlpacaFeed] No bars returned for {ticker} "
+                f"({start} → {end}, feed={self._feed}).  "
+                "Check the ticker symbol and date range."
+            )
+
+        df = self._parse_bars(bars)
+        df = self._validate(df, ticker, "AlpacaFeed")
+        self._cache[cache_key]    = df
+        self._cache_ts[cache_key] = now
+        return df
+
+    @staticmethod
+    def _parse_bars(bars: list[dict]) -> pd.DataFrame:
+        """
+        Parse Alpaca bar objects.
+
+        Alpaca v2 bar shape:
+          {"t": "2024-01-02T05:00:00Z", "o": 476.0, "h": 478.2,
+           "l": 475.1, "c": 477.5, "v": 82_000_000, "vw": 476.9, "n": 12345}
+        """
+        records = []
+        for b in bars:
+            records.append({
+                "Date":   pd.Timestamp(b["t"]),
+                "Open":   float(b["o"]),
+                "High":   float(b["h"]),
+                "Low":    float(b["l"]),
+                "Close":  float(b["c"]),
+                "Volume": float(b.get("v", 0.0)),
+            })
+        df = pd.DataFrame(records).set_index("Date")
+        df.index = pd.to_datetime(df.index, utc=True).tz_localize(None)
+        return df
+
+
+# ---------------------------------------------------------------------------
 # Factory — get a feed by name
 # ---------------------------------------------------------------------------
 
@@ -333,6 +489,7 @@ _FEED_REGISTRY: dict[str, type[DataFeed]] = {
     "replay":  ReplayFeed,
     "etoro":   EToroFeed,
     "t212":    T212Feed,
+    "alpaca":  AlpacaFeed,
 }
 
 
@@ -343,15 +500,15 @@ def get_feed(name: str = "replay", **kwargs) -> DataFeed:
     Parameters
     ----------
     name : str
-        'replay' (default) | 'etoro' | 't212'
+        'replay' (default) | 'etoro' | 't212' | 'alpaca'
     **kwargs
         Passed to the feed constructor.
 
     Examples
     --------
-    >>> feed = get_feed()                   # ReplayFeed (default)
-    >>> feed = get_feed("etoro")            # EToroFeed (needs .env keys)
-    >>> df = feed.fetch("gold", "2023-01-01", "2024-01-01")
+    >>> feed = get_feed()                          # ReplayFeed (default, no keys needed)
+    >>> feed = get_feed("alpaca")                  # AlpacaFeed (needs .env keys)
+    >>> df = feed.fetch("SPY", "2020-01-01", "2024-01-01")
     """
     cls = _FEED_REGISTRY.get(name.lower())
     if cls is None:

@@ -1,16 +1,28 @@
 """
-run_bots.py — Run Bots 1–3 against the hardened harness.
-
-All data is SYNTHETIC (GBM simulation). Yahoo Finance is not available in
-this environment. Results are illustrative only — do not trade on them.
+run_bots.py — Run all 6 bots locally against the hardened harness.
 
 Usage:
-    python run_bots.py
+    python run_bots.py                           # synthetic data (default, no keys needed)
+    python run_bots.py --feed yfinance           # live historical data via yfinance
+    python run_bots.py --feed alpaca             # live historical data via Alpaca Data API
+    python run_bots.py --feed alpaca --ticker QQQ --start 2015-01-01
+    python run_bots.py --bot bot1                # run a single bot only
+    python run_bots.py --csv results/            # save per-bot CSV metrics to a folder
+
+Data sources:
+    synthetic   GBM simulation (no network, fully reproducible)  ← default
+    yfinance    yfinance historical download (free, no API key)
+    alpaca      Alpaca Data API v2 IEX feed (needs ALPACA_API_KEY in .env)
+    etoro       eToro public demo API (needs ETORO_API_KEY in .env)
+
+Feed credentials go in .env — see .env.example.  Never hardcode keys.
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
+import os
 import numpy as np
 import pandas as pd
 
@@ -25,6 +37,7 @@ from harness.leakage import assert_no_lookahead, LeakageError
 from harness.multi_asset import build_asset_universe, run_multi_asset, flag_single_asset_edge
 from harness.significance import permutation_pvalue, bootstrap_sharpe_ci, print_significance_report
 from harness.gate import honesty_gate, print_gate_report
+from harness.feeds import get_feed
 
 from bots import bot1_trend, bot2_meanrev, bot3_breakout, bot4_pead, bot5_voltarget, bot6_pairs
 
@@ -74,6 +87,19 @@ def _print_sweep_grid(sweep_df: pd.DataFrame, row_col: str, col_col: str, val_co
         print(f"  {str(idx):<14}{vals}")
 
 
+def _save_result_csv(result, label: str, csv_dir) -> None:
+    """Write key metrics for one bot to a CSV file in csv_dir."""
+    import pathlib
+    m = result.metrics
+    row = {k: v for k, v in m.items()}
+    row["label"] = label
+    df = pd.DataFrame([row])
+    safe = label.replace(" ", "_").replace("/", "-").replace("(", "").replace(")", "")
+    path = pathlib.Path(csv_dir) / f"{safe}.csv"
+    df.to_csv(path, index=False)
+    print(f"  CSV saved → {path}")
+
+
 def _run_one_bot(
     label: str,
     strategy_fn,
@@ -81,6 +107,7 @@ def _run_one_bot(
     bah_result,
     sweep_fn,
     leakage_label: str,
+    csv_dir=None,
 ) -> None:
     _print_header(label)
 
@@ -122,6 +149,10 @@ def _run_one_bot(
     report = honesty_gate(result, data, strategy_fn,
                           cost_model=DEFAULT_COST, sweep_df=sw)
     print_gate_report(label, report)
+
+    if csv_dir is not None:
+        _save_result_csv(result, label, csv_dir)
+
     return report.verdict
 
 
@@ -136,83 +167,174 @@ def _sweep_axes(sw: pd.DataFrame) -> tuple[str, str]:
 # Main
 # ---------------------------------------------------------------------------
 
-def main() -> None:
-    print("\n  Loading data ... (SYNTHETIC — Yahoo Finance not available)")
-    data, source = load_or_generate(
-        ticker="SPY", start="2010-01-01", end="2024-01-01",
-        n_days=3650, seed=42,
+def _parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="Run all 6 TradeLab bots locally.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    p.add_argument(
+        "--feed", default="synthetic",
+        choices=["synthetic", "yfinance", "alpaca", "etoro"],
+        help="Data source (default: synthetic)",
+    )
+    p.add_argument("--ticker",  default="SPY",       help="Ticker symbol (default: SPY)")
+    p.add_argument("--start",   default="2010-01-01", help="Start date YYYY-MM-DD")
+    p.add_argument("--end",     default="2024-01-01", help="End date YYYY-MM-DD")
+    p.add_argument("--bot",     default=None,
+        choices=["bot1","bot2","bot3","bot4","bot5","bot6"],
+        help="Run a single bot only (default: all)")
+    p.add_argument("--csv",     default=None,
+        metavar="DIR",
+        help="Directory to write per-bot CSV metrics (created if needed)")
+    return p.parse_args()
+
+
+def _load_data(args: argparse.Namespace) -> tuple[pd.DataFrame, str]:
+    """Load OHLCV data from the requested feed."""
+    if args.feed == "synthetic":
+        data, source = load_or_generate(
+            ticker=args.ticker, start=args.start, end=args.end,
+            n_days=3650, seed=42,
+        )
+        return data, source
+
+    if args.feed == "yfinance":
+        from harness.data import load_ohlcv
+        try:
+            data = load_ohlcv(args.ticker, start=args.start, end=args.end)
+            return data, "yfinance"
+        except Exception as exc:
+            print(f"  [yfinance] download failed: {exc}")
+            print("  Falling back to synthetic data.")
+            data, source = load_or_generate(
+                ticker=args.ticker, start=args.start, end=args.end,
+                n_days=3650, seed=42,
+            )
+            return data, f"synthetic (yfinance failed)"
+
+    # alpaca or etoro — use the feed abstraction
+    feed_name = "replay" if args.feed == "yfinance" else args.feed
+    try:
+        feed = get_feed(args.feed)
+        data = feed.fetch(args.ticker, start=args.start, end=args.end)
+        return data, args.feed
+    except EnvironmentError as exc:
+        print(f"\n  [feed={args.feed}] Missing credentials: {exc}")
+        print("  Add keys to .env (see .env.example) then retry.")
+        print("  Falling back to synthetic data.\n")
+        data, source = load_or_generate(
+            ticker=args.ticker, start=args.start, end=args.end,
+            n_days=3650, seed=42,
+        )
+        return data, f"synthetic ({args.feed} keys missing)"
+    except Exception as exc:
+        print(f"\n  [feed={args.feed}] Error: {exc}")
+        print("  Falling back to synthetic data.\n")
+        data, source = load_or_generate(
+            ticker=args.ticker, start=args.start, end=args.end,
+            n_days=3650, seed=42,
+        )
+        return data, f"synthetic ({args.feed} failed)"
+
+
+def main() -> None:
+    args = _parse_args()
+
+    print(f"\n  Loading data ... (feed={args.feed}, ticker={args.ticker})")
+    data, source = _load_data(args)
     print(f"  Source: {source.upper()}  |  {len(data)} bars  |  "
           f"{data.index[0].date()} → {data.index[-1].date()}")
+
+    csv_dir = None
+    if args.csv:
+        import pathlib
+        csv_dir = pathlib.Path(args.csv)
+        csv_dir.mkdir(parents=True, exist_ok=True)
+        print(f"  CSV output: {csv_dir.resolve()}")
 
     # Buy-and-hold benchmark
     bah_result = Backtest(data, _always_long, cost_model=DEFAULT_COST, label="BAH").run()
 
     verdicts: dict[str, str] = {}
 
+    only = args.bot  # None = run all
+
     # -----------------------------------------------------------------------
     # Bot 1 — Trend Following
     # -----------------------------------------------------------------------
-    verdicts["Bot 1 SMA 50/200"] = _run_one_bot(
-        label        = "Bot 1 — Trend Following (SMA 50/200 crossover)",
-        strategy_fn  = lambda d: bot1_trend.signal(d, fast=50, slow=200),
-        data         = data,
-        bah_result   = bah_result,
-        sweep_fn     = bot1_trend.sweep,
-        leakage_label= "Bot1",
-    )
+    if only is None or only == "bot1":
+        verdicts["Bot 1 SMA 50/200"] = _run_one_bot(
+            label        = "Bot 1 — Trend Following (SMA 50/200 crossover)",
+            strategy_fn  = lambda d: bot1_trend.signal(d, fast=50, slow=200),
+            data         = data,
+            bah_result   = bah_result,
+            sweep_fn     = bot1_trend.sweep,
+            leakage_label= "Bot1",
+            csv_dir      = csv_dir,
+        )
 
     # -----------------------------------------------------------------------
     # Bot 2 — Mean Reversion
     # -----------------------------------------------------------------------
-    verdicts["Bot 2 RSI(14,30,50)"] = _run_one_bot(
-        label        = "Bot 2 — Mean Reversion (RSI 14, entry<30, exit>50)",
-        strategy_fn  = lambda d: bot2_meanrev.signal(d, period=14, entry_thresh=30, exit_thresh=50),
-        data         = data,
-        bah_result   = bah_result,
-        sweep_fn     = bot2_meanrev.sweep,
-        leakage_label= "Bot2",
-    )
+    if only is None or only == "bot2":
+        verdicts["Bot 2 RSI(14,30,50)"] = _run_one_bot(
+            label        = "Bot 2 — Mean Reversion (RSI 14, entry<30, exit>50)",
+            strategy_fn  = lambda d: bot2_meanrev.signal(d, period=14, entry_thresh=30, exit_thresh=50),
+            data         = data,
+            bah_result   = bah_result,
+            sweep_fn     = bot2_meanrev.sweep,
+            leakage_label= "Bot2",
+            csv_dir      = csv_dir,
+        )
 
     # -----------------------------------------------------------------------
     # Bot 3 — Breakout
     # -----------------------------------------------------------------------
-    verdicts["Bot 3 Donchian(20)"] = _run_one_bot(
-        label        = "Bot 3 — Breakout (20-day Donchian + 2× ATR trailing stop)",
-        strategy_fn  = lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0),
-        data         = data,
-        bah_result   = bah_result,
-        sweep_fn     = bot3_breakout.sweep,
-        leakage_label= "Bot3",
-    )
+    if only is None or only == "bot3":
+        verdicts["Bot 3 Donchian(20)"] = _run_one_bot(
+            label        = "Bot 3 — Breakout (20-day Donchian + 2× ATR trailing stop)",
+            strategy_fn  = lambda d: bot3_breakout.signal(d, lookback=20, stop_atr_mult=2.0),
+            data         = data,
+            bah_result   = bah_result,
+            sweep_fn     = bot3_breakout.sweep,
+            leakage_label= "Bot3",
+            csv_dir      = csv_dir,
+        )
 
     # -----------------------------------------------------------------------
     # Bot 4 — PEAD (earnings surprise drift)
     # -----------------------------------------------------------------------
-    verdicts["Bot 4 PEAD(5d,5%)"] = _run_one_bot(
-        label        = "Bot 4 — PEAD (earnings drift, 5-day hold, 5% threshold)",
-        strategy_fn  = lambda d: bot4_pead.signal(d, hold_days=5, threshold=0.05),
-        data         = data,
-        bah_result   = bah_result,
-        sweep_fn     = bot4_pead.sweep,
-        leakage_label= "Bot4",
-    )
+    if only is None or only == "bot4":
+        verdicts["Bot 4 PEAD(5d,5%)"] = _run_one_bot(
+            label        = "Bot 4 — PEAD (earnings drift, 5-day hold, 5% threshold)",
+            strategy_fn  = lambda d: bot4_pead.signal(d, hold_days=5, threshold=0.05),
+            data         = data,
+            bah_result   = bah_result,
+            sweep_fn     = bot4_pead.sweep,
+            leakage_label= "Bot4",
+            csv_dir      = csv_dir,
+        )
 
     # -----------------------------------------------------------------------
     # Bot 5 — Volatility Targeting
     # -----------------------------------------------------------------------
-    verdicts["Bot 5 VT(10%,20d)"] = _run_one_bot(
-        label        = "Bot 5 — Volatility Targeting (target=10%, window=20)",
-        strategy_fn  = lambda d: bot5_voltarget.signal(d, target_vol=0.10, window=20),
-        data         = data,
-        bah_result   = bah_result,
-        sweep_fn     = bot5_voltarget.sweep,
-        leakage_label= "Bot5",
-    )
+    if only is None or only == "bot5":
+        verdicts["Bot 5 VT(10%,20d)"] = _run_one_bot(
+            label        = "Bot 5 — Volatility Targeting (target=10%, window=20)",
+            strategy_fn  = lambda d: bot5_voltarget.signal(d, target_vol=0.10, window=20),
+            data         = data,
+            bah_result   = bah_result,
+            sweep_fn     = bot5_voltarget.sweep,
+            leakage_label= "Bot5",
+            csv_dir      = csv_dir,
+        )
 
     # -----------------------------------------------------------------------
     # Bot 6 — Statistical Arbitrage (pairs on synthetic co-integrated assets)
     # -----------------------------------------------------------------------
+    if only is not None and only != "bot6":
+        return
+
     _print_header("Bot 6 — Statistical Arbitrage (pairs, synthetic co-integrated data)")
 
     # NOTE: This bot requires co-integrated data. We generate a synthetic
@@ -248,7 +370,7 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # Summary comparison
     # -----------------------------------------------------------------------
-    _print_header("Summary — all bots vs Buy-and-Hold [SYNTHETIC DATA]")
+    _print_header(f"Summary — all bots vs Buy-and-Hold [{source.upper()}  {args.ticker}]")
     bah_sharpe = bah_result.metrics["sharpe"]
 
     bots = [
@@ -278,7 +400,7 @@ def main() -> None:
     print(f"\n  Bot 6 (Pairs / Stat-Arb): see dedicated section above — uses separate co-integrated data.")
     print(f"\n  Verdict scale (harshest wins): "
           f"insufficient-sample > cost-fragile > noise > promising")
-    print(f"  [SYNTHETIC DATA — for educational/research use only]\n")
+    print(f"  [Data: {source}  |  Ticker: {args.ticker}  |  for research/education only]\n")
 
 
 if __name__ == "__main__":
