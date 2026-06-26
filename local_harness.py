@@ -353,36 +353,140 @@ def _rsi_series(close: pd.Series, period: int) -> pd.Series:
     return (100 - 100 / (1 + rs)).fillna(50)
 
 # =============================================================================
-# 10. WALK-FORWARD SPLIT
+# 10. WALK-FORWARD VALIDATION (sliding window with param optimisation)
 # =============================================================================
-def walk_forward_report(data, strategy_cls, name, split=WF_SPLIT, **strat_kwargs):
+def walk_forward_validation(
+    data,
+    strategy_class,
+    param_grid,
+    train_years: int = 5,
+    step_years:  int = 1,
+    cash:        float = INITIAL_CASH,
+    commission:  float = EFFECTIVE_COMMISSION,
+) -> tuple[pd.Series, list[dict]]:
     """
-    Trains on first `split` fraction, reports IS vs OOS metrics side by side.
-    Call this for any strategy to see how badly it degrades out-of-sample.
-    """
-    n      = len(data)
-    is_end = int(n * split)
-    is_data  = data.iloc[:is_end]
-    oos_data = data.iloc[is_end:]
+    Sliding walk-forward: for each window, grid-search params on the train
+    slice, then test the best params on the next OOS slice.
 
-    if len(oos_data) < 60:
-        print(f"  {name}: OOS window too short — skipping walk-forward.")
+    Returns
+    -------
+    oos_equity   : pd.Series — chained OOS equity curve (starts at `cash`)
+    period_results: list[dict] — per-window metrics
+    """
+    from itertools import product as iproduct
+
+    all_dates = data.index.sort_values()
+    end_date  = all_dates[-1]
+    current_train_start = all_dates[0]
+
+    oos_equity: pd.Series = pd.Series(dtype=float)
+    period_results: list[dict] = []
+
+    while (current_train_start
+           + pd.DateOffset(years=train_years + step_years)) <= end_date:
+
+        train_end = current_train_start + pd.DateOffset(years=train_years)
+        test_end  = train_end           + pd.DateOffset(years=step_years)
+
+        train_data = data.loc[current_train_start:train_end]
+
+        # BUG 1 FIX: train_end is inclusive in .loc slicing so it appears in
+        # both train_data and test_data, giving the model a one-day look-ahead.
+        # Grab the first actual trading day AFTER train_end instead.
+        future_dates = data.loc[train_end:].index
+        if len(future_dates) < 2:
+            break
+        test_start = future_dates[1]   # first bar not seen during training
+        test_data  = data.loc[test_start:test_end]
+
+        if len(train_data) < 252 or len(test_data) < 20:
+            current_train_start += pd.DateOffset(years=step_years)
+            continue
+
+        # --- Grid-search on train ---
+        best_sharpe: float = -np.inf
+        best_params: dict  = {}
+        keys = list(param_grid.keys())
+        for values in iproduct(*param_grid.values()):
+            params = dict(zip(keys, values))
+            try:
+                bt  = Backtest(train_data, strategy_class, cash=cash, commission=commission)
+                res = bt.run(**params)
+                sharpe = res['Sharpe Ratio']
+                if sharpe > best_sharpe:
+                    best_sharpe = sharpe
+                    best_params = params
+            except Exception:   # BUG 2 FIX: bare except swallows KeyboardInterrupt etc.
+                continue
+
+        if not best_params:
+            best_params = {k: v[0] for k, v in param_grid.items()}  # fallback
+
+        # --- OOS test ---
+        bt_test  = Backtest(test_data, strategy_class, cash=cash, commission=commission)
+        res_test = bt_test.run(**best_params)
+        eq_raw   = res_test['_equity_curve']['Equity']
+
+        # BUG 3 FIX: each OOS period is independently initialised at `cash`.
+        # Naive pd.concat produces a sawtooth curve (jumps back to cash every
+        # step_years). Chain periods by scaling each new curve so its first
+        # bar continues from where the previous period's last bar ended.
+        if oos_equity.empty:
+            oos_equity = eq_raw.copy()
+        else:
+            scale      = oos_equity.iloc[-1] / eq_raw.iloc[0]
+            oos_equity = pd.concat([oos_equity, eq_raw * scale])
+
+        period_results.append({
+            'train_start': str(current_train_start.date()),
+            'train_end':   str(train_end.date()),
+            'test_start':  str(test_start.date()),
+            'test_end':    str(test_end.date()),
+            'best_params': best_params,
+            'is_sharpe':   round(best_sharpe, 3),
+            'oos_sharpe':  round(res_test['Sharpe Ratio'], 3),
+            'oos_return':  round(res_test['Return [%]'], 2),
+            'oos_maxdd':   round(res_test['Max. Drawdown [%]'], 2),
+        })
+
+        current_train_start += pd.DateOffset(years=step_years)
+
+    if not oos_equity.empty:
+        oos_equity = oos_equity[~oos_equity.index.duplicated(keep='first')]
+        oos_equity.sort_index(inplace=True)
+
+    return oos_equity, period_results
+
+
+def print_walk_forward_results(name: str, oos_equity: pd.Series, period_results: list[dict]) -> None:
+    """Pretty-print the walk-forward summary table."""
+    if not period_results:
+        print(f"  {name}: no complete periods — need more data.")
         return
 
-    bt_is  = Backtest(is_data,  strategy_cls, cash=INITIAL_CASH, commission=EFFECTIVE_COMMISSION)
-    bt_oos = Backtest(oos_data, strategy_cls, cash=INITIAL_CASH, commission=EFFECTIVE_COMMISSION)
-    m_is   = compute_metrics(bt_is.run(**strat_kwargs))
-    m_oos  = compute_metrics(bt_oos.run(**strat_kwargs))
+    print(f"\n{'='*80}")
+    print(f"  Walk-Forward Validation — {name}")
+    print(f"{'='*80}")
+    print(f"  {'Train window':<22} {'Test window':<22} {'IS Sharpe':>10} {'OOS Sharpe':>11} {'OOS Ret%':>9} {'MaxDD%':>7}")
+    print(f"  {'-'*82}")
+    for r in period_results:
+        train_rng = f"{r['train_start']} → {r['train_end']}"
+        test_rng  = f"{r['test_start']} → {r['test_end']}"
+        print(f"  {train_rng:<22} {test_rng:<22} {r['is_sharpe']:>10.2f} "
+              f"{r['oos_sharpe']:>11.2f} {r['oos_return']:>9.1f} {r['oos_maxdd']:>7.1f}")
 
-    print(f"\n  {name} — Walk-forward (IS {split:.0%} / OOS {1-split:.0%})")
-    print(f"  {'Metric':<20} {'In-Sample':>12} {'Out-of-Sample':>15}")
-    print(f"  {'-'*50}")
-    for key in ('CAGR [%]', 'Sharpe Ratio', 'Max Drawdown [%]', '# Trades'):
-        iv, ov = m_is[key], m_oos[key]
-        if isinstance(iv, float):
-            print(f"  {key:<20} {iv:>12.2f} {ov:>15.2f}")
-        else:
-            print(f"  {key:<20} {str(iv):>12} {str(ov):>15}")
+    avg_oos = np.mean([r['oos_sharpe'] for r in period_results])
+    avg_is  = np.mean([r['is_sharpe']  for r in period_results])
+    decay   = avg_is - avg_oos
+    print(f"\n  Avg IS Sharpe: {avg_is:.2f}  |  Avg OOS Sharpe: {avg_oos:.2f}  |  "
+          f"Decay: {decay:+.2f}{'  ⚠ overfit' if decay > 0.3 else ''}")
+
+    if not oos_equity.empty:
+        years  = (oos_equity.index[-1] - oos_equity.index[0]).days / 365.25
+        cagr   = (oos_equity.iloc[-1] / oos_equity.iloc[0]) ** (1 / years) - 1 if years > 0 else 0
+        rets   = oos_equity.pct_change().dropna()
+        sharpe = rets.mean() / rets.std() * np.sqrt(252) if rets.std() > 0 else 0
+        print(f"  Combined OOS CAGR: {cagr:.1%}  |  OOS Sharpe: {sharpe:.2f}")
 
 # =============================================================================
 # 11. PARAMETER SENSITIVITY SWEEP (Bot 1)
@@ -486,12 +590,13 @@ def main():
             stored_results[name] = None
             all_metrics[name] = {k: 0 for k in bench_metrics}
 
-    # Walk-forward (Bot 1 and Bot 2 only — the most actionable ones)
-    print("\n" + "=" * 60)
-    print("WALK-FORWARD VALIDATION")
-    print("=" * 60)
-    walk_forward_report(data, TrendFollowing, 'TrendFollowing', n_fast=50,  n_slow=200)
-    walk_forward_report(data, MeanReversion,  'MeanReversion')
+    # Sliding walk-forward validation for Bot 1 (grid-searches params each window)
+    wf_eq, wf_res = walk_forward_validation(
+        data, TrendFollowing,
+        param_grid={'n_fast': [30, 50, 70], 'n_slow': [150, 200, 250]},
+        train_years=5, step_years=1,
+    )
+    print_walk_forward_results('TrendFollowing', wf_eq, wf_res)
 
     # Sensitivity sweep
     sensitivity_sweep(data)
