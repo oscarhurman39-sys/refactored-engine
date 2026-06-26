@@ -1,13 +1,13 @@
 """
 DataFeed abstraction — Stage 3 of the 19-stage overhaul.
 
-Three concrete feeds, one interface:
+Concrete feeds:
 
     ReplayFeed    — default. Wraps load_ohlcv / generate_synthetic_ohlcv.
                     All backtests use this. Safe, reproducible, no network.
 
-    EToroFeed     — eToro public DEMO REST API (read-only market data).
-                    Requires ETORO_API_KEY + ETORO_USER_KEY in .env.
+    AlpacaFeed    — Alpaca Data API v2 (read-only, IEX free tier).
+                    Requires ALPACA_API_KEY + ALPACA_API_SECRET in .env.
                     Returns OHLCV DataFrame compatible with the harness.
                     NO order execution — data only.
 
@@ -132,164 +132,7 @@ class ReplayFeed(DataFeed):
 
 
 # ---------------------------------------------------------------------------
-# 2. EToroFeed — eToro public DEMO REST API (read-only, no execution)
-# ---------------------------------------------------------------------------
-
-_ETORO_BASE = "https://public-api.etoro.com/api/v1"
-_ETORO_CACHE_TTL = 3600  # 1 hour — daily bars don't change intraday
-
-
-class EToroFeed(DataFeed):
-    """
-    Fetch OHLCV from the eToro public demo API.
-
-    Reads credentials from env vars:
-        ETORO_API_KEY   — x-api-key header
-        ETORO_USER_KEY  — x-user-key header
-
-    NO order execution.  This adapter is DATA ONLY — read-only market prices.
-    The path to live execution is deliberately left disabled (Stage 17).
-
-    eToro API reference:
-        GET /api/v1/instruments/{instrument}/candles
-            ?period=day&resolution=1&count=<n>
-
-    Parameters
-    ----------
-    api_key : str | None
-        Override env var ETORO_API_KEY.
-    user_key : str | None
-        Override env var ETORO_USER_KEY.
-    timeout : int
-        HTTP request timeout in seconds.
-    """
-
-    def __init__(
-        self,
-        api_key:  Optional[str] = None,
-        user_key: Optional[str] = None,
-        timeout:  int = 15,
-    ) -> None:
-        self._api_key  = api_key  or os.environ.get("ETORO_API_KEY",  "")
-        self._user_key = user_key or os.environ.get("ETORO_USER_KEY", "")
-        self._timeout  = timeout
-        self._cache: dict = {}
-        self._cache_ts: dict = {}
-
-        if not self._api_key or not self._user_key:
-            raise EnvironmentError(
-                "EToroFeed requires ETORO_API_KEY and ETORO_USER_KEY "
-                "environment variables (set them in .env — never hardcode)."
-            )
-
-    def fetch(
-        self,
-        ticker: str,
-        start: str,
-        end: str,
-        interval: str = "1d",
-    ) -> pd.DataFrame:
-        """
-        Download daily OHLCV for `ticker` from the eToro public API.
-
-        eToro uses its own instrument names (e.g. 'gold' for XAU/USD).
-        The caller is responsible for ticker mapping.
-
-        Results are cached for _ETORO_CACHE_TTL seconds.
-        """
-        import urllib.request
-        import urllib.parse
-        import json
-
-        cache_key = f"{ticker}:{start}:{end}"
-        now = time.time()
-        if (cache_key in self._cache
-                and now - self._cache_ts.get(cache_key, 0) < _ETORO_CACHE_TTL):
-            return self._cache[cache_key]
-
-        # Count approximate trading days between start and end
-        try:
-            s = pd.Timestamp(start)
-            e = pd.Timestamp(end)
-            count = max(1, int((e - s).days * 5 / 7) + 5)
-        except Exception:
-            count = 365
-
-        url = (
-            f"{_ETORO_BASE}/instruments/{urllib.parse.quote(ticker)}/candles"
-            f"?period=day&resolution=1&count={count}"
-        )
-        req = urllib.request.Request(
-            url,
-            headers={
-                "x-api-key":  self._api_key,
-                "x-user-key": self._user_key,
-                "Accept":     "application/json",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-                payload = json.loads(resp.read().decode())
-        except Exception as exc:
-            raise ConnectionError(
-                f"[EToroFeed] Failed to fetch {ticker}: {exc}. "
-                "Check credentials, network, or use ReplayFeed as fallback."
-            ) from exc
-
-        df = self._parse_etoro_payload(payload, ticker)
-        df = self._validate(df, ticker, "EToroFeed")
-
-        # Filter to requested date range
-        df = df.loc[start:end]
-
-        self._cache[cache_key] = df
-        self._cache_ts[cache_key] = now
-        return df
-
-    @staticmethod
-    def _parse_etoro_payload(payload: dict, ticker: str) -> pd.DataFrame:
-        """
-        Parse eToro candles response.
-
-        Expected shape (verified against eToro sandbox docs):
-        {
-          "candles": [
-            {"fromDate": "2024-01-02T00:00:00", "open": 1.23, "high": 1.25,
-             "low": 1.20, "close": 1.22, "volume": 1000},
-            ...
-          ]
-        }
-
-        [Inference] — exact field names verified against eToro sandbox docs
-        where available; may need adjustment for live API changes.
-        """
-        candles = payload.get("candles") or payload.get("data") or []
-        if not candles:
-            raise ValueError(
-                f"[EToroFeed] Empty candles for {ticker}. "
-                "Payload keys: " + str(list(payload.keys()))
-            )
-
-        records = []
-        for c in candles:
-            # Support both camelCase and snake_case key variants
-            date_str = c.get("fromDate") or c.get("from_date") or c.get("date", "")
-            records.append({
-                "Date":   pd.Timestamp(date_str),
-                "Open":   float(c.get("open",   c.get("o", 0.0))),
-                "High":   float(c.get("high",   c.get("h", 0.0))),
-                "Low":    float(c.get("low",    c.get("l", 0.0))),
-                "Close":  float(c.get("close",  c.get("c", 0.0))),
-                "Volume": float(c.get("volume", c.get("v", 0.0))),
-            })
-
-        df = pd.DataFrame(records).set_index("Date")
-        df.index = pd.to_datetime(df.index, utc=True).tz_localize(None)
-        return df
-
-
-# ---------------------------------------------------------------------------
-# 3. T212Feed — Trading 212 demo stub (API not yet public)
+# 2. T212Feed — Trading 212 demo stub (API not yet public)
 # ---------------------------------------------------------------------------
 
 class T212Feed(DataFeed):
@@ -487,7 +330,6 @@ class AlpacaFeed(DataFeed):
 
 _FEED_REGISTRY: dict[str, type[DataFeed]] = {
     "replay":  ReplayFeed,
-    "etoro":   EToroFeed,
     "t212":    T212Feed,
     "alpaca":  AlpacaFeed,
 }
@@ -500,7 +342,7 @@ def get_feed(name: str = "replay", **kwargs) -> DataFeed:
     Parameters
     ----------
     name : str
-        'replay' (default) | 'etoro' | 't212' | 'alpaca'
+        'replay' (default) | 't212' | 'alpaca'
     **kwargs
         Passed to the feed constructor.
 

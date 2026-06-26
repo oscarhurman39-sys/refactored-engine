@@ -13,7 +13,6 @@ Data sources:
     synthetic   GBM simulation (no network, fully reproducible)  ← default
     yfinance    yfinance historical download (free, no API key)
     alpaca      Alpaca Data API v2 IEX feed (needs ALPACA_API_KEY in .env)
-    etoro       eToro public demo API (needs ETORO_API_KEY in .env)
 
 Feed credentials go in .env — see .env.example.  Never hardcode keys.
 """
@@ -174,7 +173,7 @@ def _parse_args() -> argparse.Namespace:
     )
     p.add_argument(
         "--feed", default="synthetic",
-        choices=["synthetic", "yfinance", "alpaca", "etoro"],
+        choices=["synthetic", "yfinance", "alpaca"],
         help="Data source (default: synthetic)",
     )
     p.add_argument("--ticker",  default="SPY",       help="Ticker symbol (default: SPY)")
@@ -212,7 +211,7 @@ def _load_data(args: argparse.Namespace) -> tuple[pd.DataFrame, str]:
             )
             return data, f"synthetic (yfinance failed)"
 
-    # alpaca or etoro — use the feed abstraction
+    # alpaca — use the feed abstraction
     feed_name = "replay" if args.feed == "yfinance" else args.feed
     try:
         feed = get_feed(args.feed)
