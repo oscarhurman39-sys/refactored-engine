@@ -500,6 +500,12 @@ def _adx_series(high: pd.Series, low: pd.Series, close: pd.Series, period: int =
         if self.adx[-1] <= 25:   # not trending — skip
             return
     """
+    # backtesting.py's self.I() passes raw _Array objects (numpy-like, no
+    # .diff/.shift/.index), so coerce to Series first — exactly like
+    # _trend_signal_series / _meanrev_signal_series do with pd.Series(close).
+    high  = pd.Series(np.asarray(high,  dtype=float))
+    low   = pd.Series(np.asarray(low,   dtype=float))
+    close = pd.Series(np.asarray(close, dtype=float))
     up   = high.diff()
     down = -low.diff()
     plus_dm  = pd.Series(np.where((up > down) & (up > 0),  up,   0.0), index=close.index)

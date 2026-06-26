@@ -452,15 +452,18 @@
     .ld-brand { font-size: 14px; font-weight: 800; color: var(--text); letter-spacing: 0.04em; }
     .ld-progress-wrap {
       width: 160px; height: 3px; border-radius: 99px;
-      background: var(--border); overflow: hidden;
+      background: var(--border); overflow: hidden; position: relative;
     }
     .ld-progress-bar {
-      height: 100%; width: 0%; border-radius: 99px;
-      background: linear-gradient(90deg, var(--accent), var(--accent2));
-      animation: ld-fill 1.4s cubic-bezier(0.4,0,0.2,1) forwards;
+      position: absolute; height: 100%; width: 45%; border-radius: 99px;
+      background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), transparent);
+      animation: ld-slide 1.3s ease-in-out infinite;
     }
-    @keyframes ld-fill { 0%{width:0%} 60%{width:80%} 85%{width:92%} 100%{width:100%} }
-    .ld-txt { font-size: 11px; color: var(--muted); letter-spacing: 0.08em; margin-top: -8px; }
+    @keyframes ld-slide {
+      0%   { left: -50%; }
+      100% { left: 110%; }
+    }
+    .ld-txt { font-size: 11px; color: var(--muted); letter-spacing: 0.08em; margin-top: -8px; transition: opacity 0.2s; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     @media (max-width: 860px) {
@@ -1890,13 +1893,23 @@
   }
 
   // ─── BOOT ──────────────────────────────────────────────────────────────────
+  function _ldTxt(msg) {
+    const el = document.querySelector('.ld-txt');
+    if (el) el.textContent = msg;
+  }
+
   async function boot() {
+    _ldTxt('Loading agents...');
     await fetchBots();
+
+    _ldTxt('Building 3D scene...');
     // Wait one animation frame so CSS flexbox finishes computing layout
     // before reading clientWidth/clientHeight for the Three.js frustum.
     await new Promise(r => requestAnimationFrame(r));
     initThree();
     ensureLabels();
+
+    _ldTxt('Connecting to data feeds...');
     addLog('system', 'INFO', 'TradeLab agent workspace initialised — 6 agents standing by');
     addLog('system', 'INFO', 'Data: paper simulation only. No live orders executed.');
     const _senti = window.getNewsSentiment ? window.getNewsSentiment(new Date().toISOString()) : null;
@@ -1907,7 +1920,7 @@
 
     const loading = document.getElementById('loading');
     loading.style.opacity = '0';
-    setTimeout(() => loading.style.display = 'none', 400);
+    setTimeout(() => loading.style.display = 'none', 500);
 
     await fetchStatus();
     renderStatusChips();
