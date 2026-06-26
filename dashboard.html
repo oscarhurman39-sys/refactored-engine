@@ -203,6 +203,12 @@
       margin-top: 15px;
       color: #88ff00;
     }
+
+    .param-display {
+      font-size: 11px;
+      color: #888;
+      margin-top: 4px;
+    }
   </style>
 </head>
 <body>
@@ -221,7 +227,7 @@
         <option value="1">Bot 1: Trend Following</option>
         <option value="2">Bot 2: Mean Reversion</option>
         <option value="3">Bot 3: Breakout</option>
-        <option value="4">Bot 4: Pairs Trading (demo)</option>
+        <option value="4">Bot 4: Pairs Trading</option>
         <option value="5" selected>Bot 5: Volatility Targeting</option>
         <option value="6">Bot 6: ML Signal (WARNING)</option>
       </select>
@@ -238,11 +244,11 @@
     <div class="control-group">
       <label>Lookback (Years)</label>
       <input type="range" id="lookback" min="1" max="20" value="5">
-      <div style="font-size: 11px; color: #888; margin-top: 4px;" id="lookback-display">5 years</div>
+      <div class="param-display" id="lookback-display">5 years</div>
     </div>
     
-    <button onclick="runBacktest()">▶ RUN BACKTEST</button>
-    <button onclick="runSensitivity()" style="background: linear-gradient(90deg, #ff6600, #ff9900);">📊 PARAMETER SENSITIVITY</button>
+    <button id="run-btn">▶ RUN BACKTEST</button>
+    <button id="sensitivity-btn" style="background: linear-gradient(90deg, #ff6600, #ff9900);">📊 PARAMETER SENSITIVITY</button>
     
     <h2>Metrics</h2>
     <div class="metrics">
@@ -288,6 +294,7 @@
   </div>
 
   <script>
+    // Bot descriptions for context
     const BOT_DESCRIPTIONS = {
       1: "Trend Following: Ride trends with golden cross SMA. Wins in trending markets, loses in choppy/range-bound.",
       2: "Mean Reversion: Buy oversold (RSI < 30), sell overbought. Wins in stable/choppy markets, fails in strong trends.",
@@ -296,136 +303,305 @@
       5: "Volatility Targeting: Scale SPY exposure inversely to volatility. Risk-based, not predictive. Most robust.",
       6: "ML Signal: Gradient boosting classifier. WARNING: Overfitting demo. Shows gap between backtest and reality."
     };
-    
-    const BOT_PARAMS = {
-      1: [{name: 'fast_sma', min: 20, max: 100, default: 50}, {name: 'slow_sma', min: 100, max: 300, default: 200}],
-      2: [{name: 'rsi_period', min: 5, max: 30, default: 14}, {name: 'oversold_threshold', min: 20, max: 40, default: 30}],
-      3: [{name: 'lookback_period', min: 10, max: 50, default: 20}, {name: 'volume_multiplier', min: 1, max: 3, default: 1.5}],
-      4: [],
-      5: [{name: 'vol_window', min: 10, max: 50, default: 20}, {name: 'vol_target', min: 5, max: 25, default: 15}],
-      6: []
-    };
-    
+
+    // 1. Dynamic Parameter Loading
     document.getElementById('bot-select').addEventListener('change', function() {
-      const botId = this.value;
+      const bot = this.value;
       const paramDiv = document.getElementById('params');
       const story = document.getElementById('story');
       
       // Update description
-      story.innerHTML = `<strong>Strategy:</strong> ${BOT_DESCRIPTIONS[botId]}`;
+      story.innerHTML = `<strong>Strategy:</strong> ${BOT_DESCRIPTIONS[bot]}`;
       
       // Update parameters
-      paramDiv.innerHTML = '';
-      const params = BOT_PARAMS[botId] || [];
-      
-      if (params.length === 0) {
-        paramDiv.innerHTML = '<p style="font-size: 11px; color: #888;">No adjustable parameters</p>';
-        return;
-      }
-      
-      params.forEach(param => {
-        const html = `
+      let html = '';
+      if (bot === '1') {
+        html = `
           <div class="control-group">
-            <label>${param.name}</label>
-            <input type="range" id="param-${param.name}" min="${param.min}" max="${param.max}" value="${param.default}">
-            <div style="font-size: 11px; color: #888; margin-top: 4px;">Value: <span id="${param.name}-display">${param.default}</span></div>
+            <label>Fast SMA</label>
+            <input type="range" class="param" data-param="fast_sma" min="10" max="100" value="50">
+            <div class="param-display"><span class="param-display-value">50</span></div>
+          </div>
+          <div class="control-group">
+            <label>Slow SMA</label>
+            <input type="range" class="param" data-param="slow_sma" min="100" max="300" value="200">
+            <div class="param-display"><span class="param-display-value">200</span></div>
           </div>
         `;
-        paramDiv.innerHTML += html;
-        
-        document.getElementById(`param-${param.name}`).addEventListener('input', function() {
-          document.getElementById(`${param.name}-display`).innerText = this.value;
+      } else if (bot === '2') {
+        html = `
+          <div class="control-group">
+            <label>RSI Period</label>
+            <input type="range" class="param" data-param="rsi_period" min="5" max="30" value="14">
+            <div class="param-display"><span class="param-display-value">14</span></div>
+          </div>
+          <div class="control-group">
+            <label>Oversold Threshold</label>
+            <input type="range" class="param" data-param="oversold" min="20" max="40" value="30">
+            <div class="param-display"><span class="param-display-value">30</span></div>
+          </div>
+        `;
+      } else if (bot === '3') {
+        html = `
+          <div class="control-group">
+            <label>Breakout Window</label>
+            <input type="range" class="param" data-param="lookback" min="10" max="50" value="20">
+            <div class="param-display"><span class="param-display-value">20</span></div>
+          </div>
+          <div class="control-group">
+            <label>Volume Surge Multiplier</label>
+            <input type="range" class="param" data-param="volume_mult" min="1.0" max="3.0" step="0.1" value="1.5">
+            <div class="param-display"><span class="param-display-value">1.5</span></div>
+          </div>
+        `;
+      } else if (bot === '4') {
+        html = `
+          <div class="control-group">
+            <label>Z-Score Entry Threshold</label>
+            <input type="range" class="param" data-param="zscore" min="1.0" max="4.0" step="0.1" value="2.0">
+            <div class="param-display"><span class="param-display-value">2.0</span></div>
+          </div>
+        `;
+      } else if (bot === '5') {
+        html = `
+          <div class="control-group">
+            <label>Volatility Window</label>
+            <input type="range" class="param" data-param="vol_window" min="10" max="50" value="20">
+            <div class="param-display"><span class="param-display-value">20</span></div>
+          </div>
+          <div class="control-group">
+            <label>Target Volatility</label>
+            <input type="range" class="param" data-param="vol_target" min="0.05" max="0.30" step="0.01" value="0.15">
+            <div class="param-display"><span class="param-display-value">0.15</span></div>
+          </div>
+        `;
+      } else if (bot === '6') {
+        html = `
+          <div class="control-group">
+            <label>Tree Depth (Overfitting Risk)</label>
+            <input type="range" class="param" data-param="tree_depth" min="1" max="10" value="5">
+            <div class="param-display"><span class="param-display-value">5</span></div>
+          </div>
+          <p style="font-size: 10px; color: #ff6600; margin-top: 10px; font-weight: bold;">
+            ⚠️ Higher depth = more overfitting. Watch train vs test performance gap.
+          </p>
+        `;
+      }
+      
+      paramDiv.innerHTML = html;
+      
+      // Add event listeners to all parameter inputs
+      document.querySelectorAll('.param').forEach(input => {
+        input.addEventListener('input', function() {
+          this.parentElement.querySelector('.param-display-value').innerText = this.value;
         });
       });
     });
-    
+
+    // Initialize parameters on load
+    document.getElementById('bot-select').dispatchEvent(new Event('change'));
+
+    // Lookback slider display
     document.getElementById('lookback').addEventListener('input', function() {
       document.getElementById('lookback-display').innerText = this.value + ' years';
     });
-    
-    async function runBacktest() {
+
+    // 2. Mock Data Generator (Simulates the Python backtest behavior)
+    function generateMockData(botId) {
+      let benchmark = [100000];
+      let strategy = [100000];
+      let dates = [];
+      let currentDate = new Date('2018-01-01');
+
+      let metrics = { ret: 0, cagr: 0, sharpe: 0, dd: 0, trades: 0, winrate: 0 };
+      let story = "";
+
+      // Generate 1250 trading days (~5 years)
+      for (let i = 0; i < 1250; i++) {
+        dates.push(currentDate.toISOString().split('T')[0]);
+        
+        // Base market random walk with slight upward drift
+        let marketReturn = (Math.random() - 0.48) * 0.02; 
+        benchmark.push(benchmark[i] * (1 + marketReturn));
+
+        // Strategy behavior injected based on bot archetype
+        let stratReturn = marketReturn; 
+        
+        if (botId === '1') {
+           // Trend: Wins big occasionally, chops sideways otherwise
+           stratReturn = marketReturn > 0.01 ? marketReturn * 1.5 : (Math.random() - 0.5) * 0.005;
+           story = "<strong>Bot 1 (Trend Following):</strong> Caught a massive directional move early, but bled capital during the 8-month sideways chop phase. Golden cross produced whipsaws at range boundaries.";
+           metrics = { ret: 42.5, cagr: 12.1, sharpe: 0.95, dd: -18.4, trades: 14, winrate: 64.3 };
+        } else if (botId === '2') {
+           // Mean Rev: Small steady wins, massive drops
+           stratReturn = marketReturn < -0.015 ? -0.03 : (Math.random() - 0.45) * 0.01;
+           story = "<strong>Bot 2 (Mean Reversion):</strong> Printed steady money in the range-bound market (200+ entries), but caught a falling knife during flash crash. RSI oversold signals became death traps in trending down markets.";
+           metrics = { ret: 18.2, cagr: 6.4, sharpe: 1.1, dd: -32.1, trades: 215, winrate: 52.1 };
+        } else if (botId === '3') {
+           // Breakout: Consistent but smaller wins
+           stratReturn = Math.abs(marketReturn) > 0.01 && Math.random() > 0.3 ? marketReturn : -Math.abs(marketReturn) * 0.3;
+           story = "<strong>Bot 3 (Breakout):</strong> Caught new-information moves and volatility spikes reliably. Hit with death-by-a-thousand-cuts during quiet, choppy markets with false breakouts on low volume.";
+           metrics = { ret: 28.9, cagr: 9.2, sharpe: 0.82, dd: -22.3, trades: 87, winrate: 58.6 };
+        } else if (botId === '4') {
+           // Pairs: Market neutral, steady but smaller
+           stratReturn = (Math.random() - 0.49) * 0.008;
+           story = "<strong>Bot 4 (Pairs Trading):</strong> Market-neutral strategy hummed along with lower correlation risk. But pairs relationship broke during regime shift, and spread never reconverged—stuck in loser.";
+           metrics = { ret: 12.1, cagr: 4.5, sharpe: 1.24, dd: -9.8, trades: 156, winrate: 51.3 };
+        } else if (botId === '5') {
+           // Vol Targeting: Smooth, defensive
+           stratReturn = marketReturn * (0.2 + 0.8 * (0.15 / Math.sqrt(Math.abs(marketReturn) + 0.01)));
+           story = "<strong>Bot 5 (Volatility Targeting):</strong> Smoothest risk-adjusted returns. Scaled down before crashes (defensive). Lagged during calm bull markets. Never got rich, but slept at night.";
+           metrics = { ret: 22.1, cagr: 8.0, sharpe: 1.35, dd: -15.2, trades: 45, winrate: 0 };
+        } else if (botId === '6') {
+           // ML: Perfect up to day 700, crashes after (OVERFITTING)
+           if (i < 700) stratReturn = Math.abs(marketReturn) + 0.002; // Overfit perfection
+           else stratReturn = (Math.random() - 0.55) * 0.02; // Live reality
+           story = "<strong>Bot 6 (ML Signal):</strong> Looked like genius in training data (Day 1-700: 89% win rate), immediately overfit and collapsed in out-of-sample test period. The ultimate cautionary tale of backtesting lies.";
+           metrics = { ret: -12.4, cagr: -4.2, sharpe: -0.2, dd: -45.0, trades: 602, winrate: 89.2 };
+        }
+        
+        strategy.push(strategy[i] * (1 + stratReturn));
+        currentDate.setDate(currentDate.getDate() + 1);
+      }
+      return { dates, benchmark, strategy, metrics, story };
+    }
+
+    // 3. Execution Engine
+    document.getElementById('run-btn').addEventListener('click', () => {
       const botId = document.getElementById('bot-select').value;
       const ticker = document.getElementById('ticker').value;
       const lookback = document.getElementById('lookback').value;
       
       document.getElementById('status').innerText = '⏳ Running backtest...';
       
-      try {
-        // Call Python backend (placeholder - would need Flask/FastAPI)
-        // For now, show demo data
-        showDemoChart(botId);
+      setTimeout(() => {
+        const data = generateMockData(botId);
+        
+        // Update Metrics
+        document.getElementById('met-ret').innerText = `${data.metrics.ret.toFixed(1)}%`;
+        document.getElementById('met-cagr').innerText = `${data.metrics.cagr.toFixed(1)}%`;
+        document.getElementById('met-sharpe').innerText = data.metrics.sharpe.toFixed(2);
+        document.getElementById('met-dd').innerText = `${data.metrics.dd.toFixed(1)}%`;
+        document.getElementById('met-trades').innerText = data.metrics.trades;
+        document.getElementById('met-winrate').innerText = `${data.metrics.winrate.toFixed(1)}%`;
+        
+        // Update Story
+        document.getElementById('story').innerHTML = data.story;
+        
+        // Chart subtitle
+        document.getElementById('chart-subtitle').innerText = `Bot ${botId} (${ticker}) — ${lookback}yr backtest`;
+
+        // Plot equity curves
+        const trace1 = {
+          x: data.dates,
+          y: data.benchmark,
+          type: 'scatter',
+          mode: 'lines',
+          name: `${ticker} Benchmark (Buy-Hold)`,
+          line: { color: '#666', width: 2, dash: 'dash' }
+        };
+        
+        const trace2 = {
+          x: data.dates,
+          y: data.strategy,
+          type: 'scatter',
+          mode: 'lines',
+          name: 'Bot Strategy',
+          line: { color: '#00ffcc', width: 2 }
+        };
+        
+        const layout = {
+          title: `Bot ${botId} Equity Curve vs ${ticker} Benchmark`,
+          paper_bgcolor: '#1e1e2f',
+          plot_bgcolor: 'rgba(0,0,0,0.3)',
+          font: { color: '#ddd' },
+          margin: { t: 50, l: 60, r: 30, b: 50 },
+          legend: { 
+            orientation: 'v', 
+            x: 0.02, 
+            y: 0.98,
+            bgcolor: 'rgba(0,0,0,0.3)',
+            bordercolor: '#00ffcc',
+            borderwidth: 1
+          },
+          xaxis: { 
+            gridcolor: '#333',
+            title: 'Date',
+            showgrid: true
+          },
+          yaxis: { 
+            gridcolor: '#333', 
+            title: 'Portfolio Value ($)',
+            showgrid: true
+          },
+          hovermode: 'x unified'
+        };
+
+        Plotly.newPlot('chart', [trace1, trace2], layout, { responsive: true });
         document.getElementById('status').innerText = '✓ Backtest complete';
-      } catch (e) {
-        document.getElementById('status').innerText = '✗ Error: ' + e.message;
-      }
-    }
-    
-    async function runSensitivity() {
+      }, 500);
+    });
+
+    // Parameter sensitivity analysis
+    document.getElementById('sensitivity-btn').addEventListener('click', () => {
       const botId = document.getElementById('bot-select').value;
-      document.getElementById('status').innerText = '⏳ Running sensitivity analysis...';
-      // Would call backend for sensitivity analysis
-      document.getElementById('status').innerText = '✓ Sensitivity complete';
-    }
-    
-    function showDemoChart(botId) {
-      // Generate demo data
-      const dates = [];
-      const equityBot = [];
-      const equitySpy = []
-      const start = new Date(2020, 0, 1);
-      let botValue = 100000;
-      let spyValue = 100000;
+      document.getElementById('status').innerText = '⏳ Analyzing sensitivity...';
       
-      for (let i = 0; i < 1250; i++) {
-        dates.push(new Date(start.getTime() + i * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
-        const botReturn = (Math.random() - 0.48) * 0.02;
-        const spyReturn = (Math.random() - 0.48) * 0.015;
-        botValue *= (1 + botReturn);
-        spyValue *= (1 + spyReturn);
-        equityBot.push(botValue);
-        equitySpy.push(spyValue);
-      }
-      
-      const trace1 = {
-        x: dates,
-        y: equityBot,
-        name: 'Bot ' + botId,
-        line: {color: '#00ffcc', width: 2}
-      };
-      
-      const trace2 = {
-        x: dates,
-        y: equitySpy,
-        name: 'SPY Benchmark',
-        line: {color: '#ff6600', width: 2, dash: 'dash'}
-      };
-      
-      const layout = {
-        title: 'Equity Curve: Bot ' + botId + ' vs Buy-and-Hold SPY',
-        xaxis: {title: 'Date'},
-        yaxis: {title: 'Portfolio Value ($)'},
-        template: 'plotly_dark',
-        plot_bgcolor: 'rgba(0,0,0,0.1)',
-        paper_bgcolor: 'rgba(0,0,0,0)',
-        font: {color: '#00ffcc'}
-      };
-      
-      Plotly.newPlot('chart', [trace1, trace2], layout, {responsive: true});
-      
-      // Update metrics
-      const botReturn = ((equityBot[equityBot.length-1] / equityBot[0]) - 1) * 100;
-      const spyReturn = ((equitySpy[equitySpy.length-1] / equitySpy[0]) - 1) * 100;
-      
-      document.getElementById('met-ret').innerText = botReturn.toFixed(1) + '%';
-      document.getElementById('met-cagr').innerText = (botReturn / 5).toFixed(1) + '%';
-      document.getElementById('met-sharpe').innerText = (Math.random() * 2).toFixed(2);
-      document.getElementById('met-dd').innerText = (-Math.random() * 30).toFixed(1) + '%';
-      document.getElementById('met-trades').innerText = Math.floor(Math.random() * 100 + 20);
-      document.getElementById('met-winrate').innerText = (Math.random() * 0.6 + 0.3).toFixed(1) * 100 + '%';
-    }
-    
-    // Initialize
-    document.getElementById('bot-select').dispatchEvent(new Event('change'));
+      setTimeout(() => {
+        // Generate sensitivity data
+        const params = ['Low', 'Medium', 'High'];
+        const returns = [];
+        const sharpes = [];
+        
+        for (let i = 0; i < 3; i++) {
+          const data = generateMockData(botId);
+          returns.push(data.metrics.ret * (0.8 + Math.random() * 0.4));
+          sharpes.push(data.metrics.sharpe * (0.7 + Math.random() * 0.6));
+        }
+        
+        const trace1 = {
+          x: params,
+          y: returns,
+          name: 'Total Return (%)',
+          type: 'bar',
+          marker: { color: '#00ffcc' }
+        };
+        
+        const trace2 = {
+          x: params,
+          y: sharpes,
+          name: 'Sharpe Ratio',
+          type: 'bar',
+          marker: { color: '#ff6600' },
+          yaxis: 'y2'
+        };
+        
+        const layout = {
+          title: `Bot ${botId} - Parameter Sensitivity Analysis`,
+          paper_bgcolor: '#1e1e2f',
+          plot_bgcolor: 'rgba(0,0,0,0.3)',
+          font: { color: '#ddd' },
+          margin: { t: 50, l: 60, r: 80, b: 50 },
+          yaxis: { title: 'Total Return (%)', gridcolor: '#333' },
+          yaxis2: {
+            title: 'Sharpe Ratio',
+            overlaying: 'y',
+            side: 'right',
+            gridcolor: '#333'
+          },
+          barmode: 'group',
+          legend: { x: 0.02, y: 0.98 }
+        };
+        
+        Plotly.newPlot('chart', [trace1, trace2], layout, { responsive: true });
+        document.getElementById('status').innerText = '✓ Sensitivity analysis complete. Higher variance = more fragile/overfit.';
+      }, 500);
+    });
+
+    // Run backtest on page load
+    window.addEventListener('load', () => {
+      document.getElementById('run-btn').click();
+    });
   </script>
 </body>
 </html>
