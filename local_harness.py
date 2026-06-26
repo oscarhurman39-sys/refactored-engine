@@ -440,9 +440,13 @@ class MLSignal_WalkForward(Strategy):
         close   = pd.Series(self.data.Close)
         returns = close.pct_change()
         df = pd.DataFrame({
-            'Return': returns,
-            'SMA20':  close.rolling(20).mean(),
-            'Vol10':  returns.rolling(10).std(),
+            'Return':   returns,
+            # Stationary distance-from-trend, not the raw price level: price
+            # drifts out of the training range over time and a RandomForest
+            # cannot extrapolate, so a raw SMA20 feature goes out-of-distribution
+            # at predict time. Close/SMA20 - 1 stays bounded across regimes.
+            'SMA20Rel': close / close.rolling(20).mean() - 1.0,
+            'Vol10':    returns.rolling(10).std(),
         })
         # Target = sign of next bar's return; after dropna() the last row
         # (current bar, whose target is future) is removed — no look-ahead.
@@ -450,7 +454,7 @@ class MLSignal_WalkForward(Strategy):
         df = df.dropna()
         if len(df) < 50:
             return
-        X = df[['Return', 'SMA20', 'Vol10']].values
+        X = df[['Return', 'SMA20Rel', 'Vol10']].values
         y = df['Target'].values
         self._model = RandomForestClassifier(n_estimators=50, max_depth=3, random_state=42)
         self._model.fit(X, y)
@@ -458,12 +462,12 @@ class MLSignal_WalkForward(Strategy):
     def _feature_vector(self):
         close   = pd.Series(self.data.Close)
         returns = close.pct_change()
-        r     = returns.iloc[-1]
-        sma20 = close.rolling(20).mean().iloc[-1]
-        vol10 = returns.rolling(10).std().iloc[-1]   # BUG FIX: rolling std, not r.std()
-        if any(np.isnan(v) for v in (r, sma20, vol10)):
+        r        = returns.iloc[-1]
+        sma20rel = (close / close.rolling(20).mean() - 1.0).iloc[-1]  # match _retrain
+        vol10    = returns.rolling(10).std().iloc[-1]   # BUG FIX: rolling std, not r.std()
+        if any(np.isnan(v) for v in (r, sma20rel, vol10)):
             return None
-        return np.array([[r, sma20, vol10]])
+        return np.array([[r, sma20rel, vol10]])
 
 
 def _rsi_series(close: pd.Series, period: int) -> pd.Series:
