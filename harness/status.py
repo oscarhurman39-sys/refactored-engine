@@ -53,7 +53,11 @@ class _Entry:
     gate2: bool             = False
     gate3: bool             = False
     gate4: bool             = False
+    gate3_skipped: bool     = True
     source: str             = ""
+    data_start: str         = ""
+    data_end:   str         = ""
+    data_bars:  int         = 0
     error:  str             = ""
     updated_at: float       = 0.0
 
@@ -104,6 +108,10 @@ class StatusStore:
         result,             # BacktestResult
         gate_report,        # GateReport | None
         source: str,
+        *,
+        data_start: str = "",
+        data_end: str = "",
+        data_bars: int = 0,
     ) -> None:
         """Populate a bot slot from a finished BacktestResult + GateReport."""
         m   = result.metrics
@@ -141,12 +149,16 @@ class StatusStore:
             e.num_trades    = int(m["num_trades"])
             e.win_rate      = _safe(m["win_rate"]) if math.isfinite(m.get("win_rate", float("nan"))) else 0.0
             if gate_report is not None:
-                e.verdict = gate_report.verdict
-                e.gate1   = gate_report.gate1_pass
-                e.gate2   = gate_report.gate2_pass
-                e.gate3   = gate_report.gate3_pass
-                e.gate4   = gate_report.gate4_pass
+                e.verdict       = gate_report.verdict
+                e.gate1         = gate_report.gate1_pass
+                e.gate2         = gate_report.gate2_pass
+                e.gate3         = gate_report.gate3_pass
+                e.gate4         = gate_report.gate4_pass
+                e.gate3_skipped = gate_report.gate3_skipped
             e.source     = source
+            e.data_start = data_start
+            e.data_end   = data_end
+            e.data_bars  = data_bars
             e.error      = ""
             e.updated_at = time.time()
 
@@ -203,8 +215,14 @@ def _serialise(e: _Entry) -> dict:
             "g2": e.gate2,
             "g3": e.gate3,
             "g4": e.gate4,
+            "g3_skipped": e.gate3_skipped,
         },
         "source":     e.source,
+        "data_window": {
+            "start": e.data_start,
+            "end":   e.data_end,
+            "bars":  e.data_bars,
+        },
         "error":      e.error,
         "updated_at": e.updated_at,
     }

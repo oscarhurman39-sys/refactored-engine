@@ -536,8 +536,9 @@
     position:fixed; top:var(--topbar-h); right:-105vw; width:min(400px,100vw); bottom:var(--term-h);
     background:#fff; border-left:1px solid var(--border); transition:right 0.3s; z-index:300;
     overflow-y:auto; box-shadow:-4px 0 16px rgba(0,0,0,0.06);">
-    <div style="position:sticky;top:0;background:#fff;border-bottom:1px solid var(--border);padding:14px 16px;display:flex;align-items:center;gap:10px;">
-      <span style="font-size:14px;font-weight:700;flex:1;">&#128200; Research</span>
+    <div style="position:sticky;top:0;background:#fff;border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;gap:10px;z-index:1;">
+      <span style="font-size:13px;font-weight:700;flex:1;letter-spacing:0.04em;">&#128200; Research Centre</span>
+      <button id="rd-refresh-btn" onclick="loadResearch()" title="Refresh" style="background:none;border:none;color:var(--muted);font-size:13px;cursor:pointer;padding:2px 6px;border-radius:4px;" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='none'">&#8635;</button>
       <button onclick="closeResearch()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">&#x2715;</button>
     </div>
     <div id="rd-body" style="padding:16px;">
@@ -1326,13 +1327,18 @@
     const m = st.metrics || {};
     const metricsDiv = document.getElementById('dt-metrics');
     const fmt = (v, pct) => v == null ? '—' : (pct ? (v * 100).toFixed(1) + '%' : v.toFixed ? v.toFixed(2) : v);
+    const cagrColD  = m.cagr != null ? (m.cagr >= 0 ? '#16a34a' : '#dc2626') : '#9ca3af';
+    const pnlColD   = m.pnl_pct != null ? (m.pnl_pct >= 0 ? '#16a34a' : '#dc2626') : '#9ca3af';
+    const dw = st.data_window || {};
+    const dwLabel = dw.start ? `${dw.start} → ${dw.end} (${(dw.bars||0).toLocaleString()} bars)` : '';
     metricsDiv.innerHTML = `
-      <div class="dt-metric"><span class="mk">CAGR</span><span class="mv" style="color:${(m.cagr||0)>=0?'#16a34a':'#dc2626'}">${fmt(m.cagr, true)}</span></div>
+      <div class="dt-metric"><span class="mk">CAGR</span><span class="mv" style="color:${cagrColD}">${fmt(m.cagr, true)}</span></div>
       <div class="dt-metric"><span class="mk">Sharpe</span><span class="mv">${fmt(m.sharpe)}</span></div>
       <div class="dt-metric"><span class="mk">Max DD</span><span class="mv" style="color:#dc2626">${fmt(m.max_drawdown, true)}</span></div>
       <div class="dt-metric"><span class="mk">Trades</span><span class="mv">${m.num_trades ?? '—'}</span></div>
       <div class="dt-metric"><span class="mk">Win Rate</span><span class="mv">${fmt(m.win_rate, true)}</span></div>
-      <div class="dt-metric"><span class="mk">PnL</span><span class="mv" style="color:${(m.pnl_pct||0)>=0?'#16a34a':'#dc2626'}">${fmt(m.pnl_pct, true)}</span></div>`;
+      <div class="dt-metric"><span class="mk">PnL</span><span class="mv" style="color:${pnlColD}">${fmt(m.pnl_pct, true)}</span></div>
+      ${dwLabel ? `<div style="grid-column:1/-1;font-size:8px;color:#9ca3af;font-family:'SF Mono',monospace;padding:3px 0;">${escHtml(dwLabel)}</div>` : ''}`;
 
     // Verdict
     const verdict = st.verdict || '';
@@ -1343,8 +1349,13 @@
     // Gates
     const gates = st.gates || {};
     const gEl = document.getElementById('dt-gates');
-    gEl.innerHTML = Object.entries(gates).map(([k, v]) =>
-      `<span class="dt-gate ${v ? 'pass' : 'fail'}">${k.toUpperCase()}: ${v ? '&#10003;' : '&#10007;'}</span>`).join('');
+    gEl.innerHTML = Object.entries(gates)
+      .filter(([k]) => k !== 'g3_skipped')
+      .map(([k, v]) => {
+        if (k === 'g3' && gates.g3_skipped)
+          return `<span class="dt-gate" style="background:#f9fafb;color:#9ca3af;border:1px solid #e2e5ea;font-size:9px;font-family:'SF Mono',monospace;padding:2px 6px;border-radius:10px;">G3: SKIP</span>`;
+        return `<span class="dt-gate ${v ? 'pass' : 'fail'}">${k.toUpperCase()}: ${v ? '&#10003;' : '&#10007;'}</span>`;
+      }).join('');
 
     // Desc + thesis
     document.getElementById('dt-desc').textContent = def.desc || '';
@@ -1649,60 +1660,129 @@
   }
 
   // ─── RESEARCH ──────────────────────────────────────────────────────────────
-  let rdLoaded = false;
+  let rdLoading = false;
   function openResearch() {
     document.getElementById('research-drawer').style.right = '0';
-    if (!rdLoaded) { rdLoaded = true; loadResearch(); }
+    loadResearch();
   }
   function closeResearch() {
     document.getElementById('research-drawer').style.right = '-105vw';
   }
 
   async function loadResearch() {
+    if (rdLoading) return;
+    rdLoading = true;
+    const body = document.getElementById('rd-body');
+    const btn = document.getElementById('rd-refresh-btn');
+    if (btn) btn.style.opacity = '0.4';
+    body.innerHTML = '<p style="color:var(--dim);font-size:12px;padding:4px 0;">Refreshing...</p>';
+
+    let macro = {}, newsData = {}, sigs = {};
     try {
-      const res  = await fetch('/api/research');
-      const data = await res.json();
-      const body = document.getElementById('rd-body');
-      const cats = data.categories || {};
-      const headlines = data.headlines || [];
-      const bias = data.bias ?? 0;
-      const label = data.label || 'NEUTRAL';
+      const [mr, nr, sr] = await Promise.all([
+        fetch('/api/macro'),
+        fetch('/api/research'),
+        fetch('/api/signal'),
+      ]);
+      if (mr.ok) macro = await mr.json().catch(() => ({}));
+      if (nr.ok) newsData = await nr.json().catch(() => ({}));
+      if (sr.ok) { const sd = await sr.json().catch(() => ({})); sigs = sd.signals || {}; }
+    } catch (_) {}
+    rdLoading = false;
+    if (btn) btn.style.opacity = '1';
 
-      const biasColor = bias > 20 ? '#16a34a' : bias < -20 ? '#dc2626' : '#ca8a04';
-      const catsHtml  = Object.entries(cats).map(([name, score]) => {
-        const s = typeof score === 'object' ? (score.score ?? 0) : score;
-        const c = s > 0 ? '#16a34a' : s < 0 ? '#dc2626' : '#9ca3af';
-        return `<div style="background:#f9fafb;border:1px solid #e2e5ea;border-radius:5px;padding:7px 10px;">
-          <span style="font-size:8px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.1em;display:block;margin-bottom:2px;">${escHtml(name)}</span>
-          <span style="font-size:14px;font-weight:700;color:${c};font-family:'SF Mono',monospace;">${s > 0 ? '+' : ''}${Number(s).toFixed(2)}</span>
+    // ── Macro Pulse ────────────────────────────────────────────────
+    const _arrow = t => t === 'rising' ? '↑' : t === 'falling' ? '↓' : '→';
+    const _tCol  = (key, trend) => {
+      if (key === 'dollar' || key === 'yield_10y')
+        return trend === 'rising' ? '#dc2626' : trend === 'falling' ? '#16a34a' : '#9ca3af';
+      return trend === 'rising' ? '#16a34a' : trend === 'falling' ? '#dc2626' : '#9ca3af';
+    };
+    const _macroCard = (key, c) => {
+      if (!c || c.value == null) return `
+        <div style="background:#f9fafb;border:1px solid var(--border);border-radius:8px;padding:10px;">
+          <div style="font-size:8px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.09em;margin-bottom:5px;">${escHtml(c?.name||key)}</div>
+          <div style="font-size:17px;font-weight:700;color:#d1d5db;font-family:'SF Mono',monospace;">—</div>
+          <div style="font-size:8px;color:#9ca3af;margin-top:3px;">Unavailable</div>
         </div>`;
-      }).join('');
-
-      const hlHtml = headlines.slice(0, 12).map(h => {
-        const s = h.score ?? 0;
-        const c = s > 0 ? '#16a34a' : s < 0 ? '#dc2626' : '#9ca3af';
-        return `<div style="padding:6px 0;border-bottom:1px solid #f3f4f6;">
-          <div style="font-size:11px;line-height:1.4;color:#374151;">${escHtml(h.title || '')}</div>
-          <div style="font-size:9px;margin-top:2px;color:#9ca3af;font-family:'SF Mono',monospace;">
-            <span style="color:${c}">${s > 0 ? '+' : ''}${s.toFixed(2)}</span>
-            &nbsp;·&nbsp;${escHtml(h.source || '')} &nbsp;·&nbsp;${escHtml(h.cat || '')}
+      const tc = _tCol(key, c.trend);
+      const units = c.units || '';
+      return `
+        <div style="background:#f9fafb;border:1px solid var(--border);border-radius:8px;padding:10px;">
+          <div style="font-size:8px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.09em;margin-bottom:5px;">${escHtml(c.name||key)}</div>
+          <div style="display:flex;align-items:baseline;gap:5px;margin-bottom:3px;">
+            <span style="font-size:17px;font-weight:700;font-family:'SF Mono',monospace;color:var(--text);">${c.value}${units}</span>
+            <span style="font-size:10px;font-weight:700;color:${tc};">${_arrow(c.trend)}${c.pct_chg_30d!=null?' '+(c.pct_chg_30d>0?'+':'')+c.pct_chg_30d+'%':''}</span>
           </div>
+          <div style="font-size:9px;color:#6b7280;line-height:1.3;">${escHtml(c.interp||'')}</div>
         </div>`;
-      }).join('');
+    };
+    const macroHtml = `
+      <div style="font-size:8px;color:var(--dim);text-transform:uppercase;letter-spacing:0.12em;margin-bottom:8px;font-weight:700;padding-bottom:4px;border-bottom:1px solid var(--border);">Macro Pulse</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:18px;">
+        ${_macroCard('vix', macro.vix)}
+        ${_macroCard('dollar', macro.dollar)}
+        ${_macroCard('yield_10y', macro.yield_10y)}
+        ${_macroCard('gdx_gld', macro.gdx_gld)}
+      </div>`;
 
-      body.innerHTML = `
-        <div style="font-size:22px;font-weight:800;color:${biasColor};margin-bottom:4px;">${escHtml(label)}</div>
-        <div style="background:#f3f4f6;border-radius:3px;height:4px;margin-bottom:4px;">
-          <div style="height:4px;border-radius:3px;background:${biasColor};width:${Math.abs(bias)}%;transition:width 0.6s;"></div>
+    // ── Live Bot Signals ───────────────────────────────────────────
+    const sigRows = ['bot1','bot2','bot3','bot4','bot5','bot6'].map(bid => {
+      const s   = sigs[bid] || {};
+      const b   = botsData[bid] || {};
+      const col = BOT_COLORS[bid] || '#9ca3af';
+      const sl  = s.signal || '—';
+      const sc  = sl === 'long' ? 'sig-long' : sl === 'flat' ? 'sig-flat' : 'sig-model';
+      return `<div style="display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-bottom:1px solid #f3f4f6;">
+        <div style="width:7px;height:7px;border-radius:50%;background:${col};flex-shrink:0;margin-top:3px;"></div>
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:5px;margin-bottom:1px;">
+            <span style="font-size:10px;font-weight:600;color:var(--text);">${escHtml(b.name||bid)}</span>
+            <span class="dt-sig-label ${sc}" style="font-size:7px;padding:1px 5px;">${escHtml(sl.toUpperCase())}</span>
+          </div>
+          <div style="font-size:9px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(s.reason||'—')}</div>
         </div>
-        <div style="font-size:10px;color:#9ca3af;margin-bottom:14px;font-family:'SF Mono',monospace;">Bias score: ${bias}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px;">${catsHtml}</div>
-        <div style="font-size:9px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;">Headlines</div>
-        ${hlHtml}
-        <p style="font-size:9px;color:#d1d5db;margin-top:12px;line-height:1.5;">Research/education only. Naive keyword sentiment — not a trade signal.</p>`;
-    } catch (e) {
-      document.getElementById('rd-body').innerHTML = '<p style="color:#ef4444;font-size:12px;">Failed to load research data.</p>';
-    }
+      </div>`;
+    }).join('');
+    const signalsHtml = `
+      <div style="font-size:8px;color:var(--dim);text-transform:uppercase;letter-spacing:0.12em;margin-bottom:8px;font-weight:700;padding-bottom:4px;border-bottom:1px solid var(--border);">Live Bot Signals</div>
+      <div style="margin-bottom:18px;">${sigRows}</div>`;
+
+    // ── News Sentiment ─────────────────────────────────────────────
+    const bias = newsData.bias ?? 0;
+    const nlabel = newsData.label || 'NEUTRAL';
+    const bc = bias > 20 ? '#16a34a' : bias < -20 ? '#dc2626' : '#ca8a04';
+    const cats = Object.entries(newsData.categories || {}).filter(([k]) => k !== 'trump');
+    const catsHtml = cats.map(([name, score]) => {
+      const s = typeof score === 'object' ? (score.score ?? 0) : score;
+      const c = s > 0 ? '#16a34a' : s < 0 ? '#dc2626' : '#9ca3af';
+      return `<div style="background:#f9fafb;border:1px solid #e2e5ea;border-radius:5px;padding:5px 8px;display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:8px;color:#9ca3af;text-transform:capitalize;">${escHtml(name)}</span>
+        <span style="font-size:13px;font-weight:700;color:${c};font-family:'SF Mono',monospace;">${s>0?'+':''}${Number(s).toFixed(0)}</span>
+      </div>`;
+    }).join('');
+    const headlines = (newsData.headlines || []).filter(h => h.cat !== 'trump').slice(0, 8);
+    const hlHtml = headlines.map(h => {
+      const s = h.score ?? 0;
+      const c = s > 0 ? '#16a34a' : s < 0 ? '#dc2626' : '#9ca3af';
+      return `<div style="padding:5px 0;border-bottom:1px solid #f3f4f6;">
+        <div style="font-size:10px;line-height:1.4;color:#374151;">${escHtml(h.title||'')}</div>
+        <div style="font-size:8px;margin-top:1px;color:#9ca3af;font-family:'SF Mono',monospace;">
+          <span style="color:${c}">${s>0?'+':''}${s}</span>&nbsp;·&nbsp;${escHtml(h.source||'')} &nbsp;·&nbsp;${escHtml(h.cat||'')}
+        </div>
+      </div>`;
+    }).join('');
+    const newsHtml = `
+      <div style="font-size:8px;color:var(--dim);text-transform:uppercase;letter-spacing:0.12em;margin-bottom:8px;font-weight:700;padding-bottom:4px;border-bottom:1px solid var(--border);">News Sentiment</div>
+      <div style="font-size:18px;font-weight:800;color:${bc};margin-bottom:3px;">${escHtml(nlabel)}</div>
+      <div style="background:#f3f4f6;border-radius:3px;height:3px;margin-bottom:3px;"><div style="height:3px;border-radius:3px;background:${bc};width:${Math.abs(bias)}%;"></div></div>
+      <div style="font-size:9px;color:#9ca3af;margin-bottom:10px;font-family:'SF Mono',monospace;">Bias: ${bias}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:10px;">${catsHtml}</div>
+      <div style="font-size:8px;color:#9ca3af;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:5px;">Headlines</div>
+      ${hlHtml}
+      <p style="font-size:8px;color:#d1d5db;margin-top:10px;line-height:1.5;">Research/education only. Naive keyword sentiment — not a trade signal.</p>`;
+
+    body.innerHTML = macroHtml + signalsHtml + newsHtml;
   }
 
   // ─── BOOT ──────────────────────────────────────────────────────────────────
@@ -1801,10 +1881,12 @@
       v == null ? '—' : pct ? (v * 100).toFixed(1) + '%' : (v.toFixed ? v.toFixed(2) : v);
     const sigLabel = sig.signal || '—';
     const sigCls   = sigLabel === 'long' ? 'sig-long' : sigLabel === 'flat' ? 'sig-flat' : 'sig-model';
-    const cagrCol  = (m.cagr || 0) >= 0 ? '#16a34a' : '#dc2626';
-    const pnlCol   = (m.pnl_pct || 0) >= 0 ? '#16a34a' : '#dc2626';
+    const cagrCol  = m.cagr != null ? (m.cagr >= 0 ? '#16a34a' : '#dc2626') : '#9ca3af';
+    const pnlCol   = m.pnl_pct != null ? (m.pnl_pct >= 0 ? '#16a34a' : '#dc2626') : '#9ca3af';
     const running  = status === 'running';
     const verdict  = st.verdict || '';
+    const sdw = st.data_window || {};
+    const sdwLabel = sdw.start ? `${sdw.start} → ${sdw.end} · ${(sdw.bars||0).toLocaleString()} bars` : '';
 
     body.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -1835,11 +1917,15 @@
       </div>
 
       ${verdict ? `<div class="dt-verdict verdict-${verdict.replace(/\s+/g,'-')}" style="margin-bottom:12px;">${escHtml(verdict)}</div>` : ''}
-      ${st.gates ? `<div class="dt-gates" style="margin-bottom:12px;">${
-        Object.entries(st.gates).map(([k,v]) =>
-          `<span class="dt-gate ${v?'pass':'fail'}">${k.toUpperCase()}: ${v?'&#10003;':'&#10007;'}</span>`
-        ).join('')
+      ${st.gates ? `<div class="dt-gates" style="margin-bottom:8px;">${
+        Object.entries(st.gates)
+          .filter(([k]) => k !== 'g3_skipped')
+          .map(([k,v]) => k === 'g3' && st.gates.g3_skipped
+            ? `<span class="dt-gate" style="background:#f9fafb;color:#9ca3af;border:1px solid #e2e5ea;font-size:9px;font-family:'SF Mono',monospace;padding:2px 6px;border-radius:10px;">G3: SKIP</span>`
+            : `<span class="dt-gate ${v?'pass':'fail'}">${k.toUpperCase()}: ${v?'&#10003;':'&#10007;'}</span>`)
+          .join('')
       }</div>` : ''}
+      ${sdwLabel ? `<div style="font-size:8px;color:#9ca3af;margin-bottom:12px;font-family:'SF Mono',monospace;">${escHtml(sdwLabel)}</div>` : ''}
 
       <div style="font-size:10px;color:var(--muted);line-height:1.5;margin-bottom:16px;">${escHtml(def.desc || '')}</div>
 

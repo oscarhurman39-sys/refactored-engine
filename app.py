@@ -160,7 +160,7 @@ def _fetch_gld_live() -> pd.DataFrame:
     if now - _gld_live_cache["ts"] < _GLD_LIVE_TTL and _gld_live_cache["data"] is not None:
         return _gld_live_cache["data"]
 
-    raw = _timed_yf_download("GLD", period="10y", interval="1d", progress=False, auto_adjust=True)
+    raw = _timed_yf_download("GLD", period="max", interval="1d", progress=False, auto_adjust=True)
     if raw.empty:
         raise ValueError("yfinance returned empty GLD dataset")
 
@@ -329,6 +329,126 @@ def api_research():
     """
     force = request.args.get("force") == "1"
     return jsonify(research.get_research(force=force))
+
+
+_macro_cache: dict = {"data": None, "ts": 0.0}
+_MACRO_TTL = 3600
+
+
+def _fetch_macro_series(ticker: str, period: str = "6mo") -> "pd.Series | None":
+    try:
+        raw = _timed_yf_download(ticker, period=period, interval="1d",
+                                  progress=False, auto_adjust=True, _timeout=15)
+        if raw is None or (hasattr(raw, "empty") and raw.empty):
+            return None
+        if isinstance(raw.columns, pd.MultiIndex):
+            raw.columns = raw.columns.droplevel(1)
+        return raw["Close"].dropna().sort_index()
+    except Exception:
+        return None
+
+
+def _macro_card(s: "pd.Series | None", name: str, units: str = "") -> dict:
+    """Summarise one macro series into a card dict."""
+    if s is None or len(s) == 0:
+        return {"name": name, "value": None, "units": units,
+                "trend": "unknown", "pct_chg_30d": None, "interp": "Data unavailable"}
+    val = float(s.iloc[-1])
+    avg30 = float(s.iloc[-min(30, len(s)):].mean()) if len(s) >= 5 else val
+    prev30 = float(s.iloc[max(0, len(s) - 30)]) if len(s) >= 30 else float(s.iloc[0])
+    pct_chg = (val - prev30) / abs(prev30) * 100 if prev30 != 0 else 0.0
+    trend = "rising" if pct_chg > 1.5 else "falling" if pct_chg < -1.5 else "flat"
+    return {
+        "name": name, "value": round(val, 2), "units": units,
+        "trend": trend, "pct_chg_30d": round(pct_chg, 1),
+        "avg_30d": round(avg30, 2), "interp": "",
+    }
+
+
+@app.route("/api/macro")
+def api_macro():
+    """Live macro context: VIX, DXY proxy, 10Y yield, GDX/GLD ratio. Cached 1hr.
+
+    Used by the Research Centre drawer to show macro regime context for GLD.
+    All data is read-only from public yfinance — no auth, no orders.
+    """
+    now = time.time()
+    with _quote_lock:
+        if _macro_cache["data"] is not None and (now - _macro_cache["ts"]) < _MACRO_TTL:
+            return jsonify(_macro_cache["data"])
+
+    vix = _fetch_macro_series("^VIX")
+    uup = _fetch_macro_series("UUP")
+    if uup is None or len(uup) < 50:
+        uup = _fetch_macro_series("DX-Y.NYB")
+    tnx = _fetch_macro_series("^TNX")
+    gdx = _fetch_macro_series("GDX")
+    gld_r = _fetch_macro_series("GLD")
+
+    # Build cards
+    vix_c = _macro_card(vix, "VIX (Fear Index)")
+    uup_c = _macro_card(uup, "Dollar (UUP/DXY)")
+    tnx_c = _macro_card(tnx, "10Y Yield", units="%")
+    if gdx is not None and gld_r is not None and len(gdx) > 0 and len(gld_r) > 0:
+        idx = gdx.index.intersection(gld_r.index)
+        ratio = (gdx.loc[idx] / gld_r.loc[idx].replace(0, float("nan"))).dropna()
+        gdx_gld_c = _macro_card(ratio if len(ratio) else None, "GDX/GLD Ratio")
+    else:
+        gdx_gld_c = _macro_card(None, "GDX/GLD Ratio")
+
+    # Interpretations from GLD trend-follower's perspective
+    v = vix_c.get("value")
+    if v is not None:
+        if v > 30:
+            vix_c["interp"] = "High fear — historically gold-supportive"
+        elif v > 20:
+            vix_c["interp"] = "Elevated fear — mild gold tailwind"
+        else:
+            vix_c["interp"] = "Low fear / risk-on — gold headwind"
+
+    t = uup_c.get("trend")
+    if t == "rising":
+        uup_c["interp"] = "Strengthening dollar — GLD headwind"
+    elif t == "falling":
+        uup_c["interp"] = "Weakening dollar — GLD tailwind"
+    else:
+        uup_c["interp"] = "Dollar flat — neutral for GLD"
+
+    y = tnx_c.get("value")
+    yt = tnx_c.get("trend")
+    if y is not None:
+        if yt == "rising":
+            tnx_c["interp"] = "Rising yields — opportunity cost headwind for gold"
+        elif yt == "falling":
+            tnx_c["interp"] = "Falling yields — gold opportunity cost shrinking"
+        else:
+            tnx_c["interp"] = "Yields flat — neutral for gold"
+
+    gt = gdx_gld_c.get("trend")
+    if gt == "rising":
+        gdx_gld_c["interp"] = "Miners outpacing spot — bullish confirmation"
+    elif gt == "falling":
+        gdx_gld_c["interp"] = "Miners lagging spot — bearish divergence"
+    elif gt == "flat":
+        gdx_gld_c["interp"] = "Miners in line with spot — neutral"
+    else:
+        gdx_gld_c["interp"] = "Ratio data unavailable"
+
+    result = {
+        "vix":      vix_c,
+        "dollar":   uup_c,
+        "yield_10y": tnx_c,
+        "gdx_gld":  gdx_gld_c,
+        "as_of":    str(pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")),
+        "disclaimer": ("Live read-only macro data. Research/education only — "
+                       "not a trade signal, not advice."),
+    }
+
+    with _quote_lock:
+        _macro_cache["data"] = result
+        _macro_cache["ts"] = now
+
+    return jsonify(result)
 
 
 @app.route("/api/scout_backtest", methods=["POST"])
@@ -590,8 +710,13 @@ def _run_backtest_bg(bot_id: str, source: str) -> None:
                 daily_returns_net = eq,
             )
 
-            status_store.set_done(bot_id, _fake, gate_report=None,
-                                  source="cointegrated-synthetic")
+            status_store.set_done(
+                bot_id, _fake, gate_report=None,
+                source="synthetic-pairs (not comparable to GLD bots)",
+                data_start=str(pair_a.index[0].date()),
+                data_end=str(pair_a.index[-1].date()),
+                data_bars=len(pair_a),
+            )
         except Exception as exc:
             status_store.set_error(bot_id, str(exc))
         return
@@ -606,9 +731,34 @@ def _run_backtest_bg(bot_id: str, source: str) -> None:
         return
 
     try:
+        # Leakage check — runs strategy twice (full vs truncated) to detect
+        # full-sample normalisation. Logs a warning but does not block.
+        try:
+            from harness.leakage import assert_no_lookahead, LeakageError
+            assert_no_lookahead(bot["fn"], data, label=bot_id)
+        except LeakageError as _le:
+            import sys
+            print(f"[WARN] look-ahead detected in {bot_id}: {_le}", file=sys.stderr)
+        except Exception:
+            pass
+
         result = Backtest(data, bot["fn"], cost_model=DEFAULT_COST, label=bot["full"]).run()
-        rep    = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST)
-        status_store.set_done(bot_id, result, gate_report=rep, source=source)
+
+        # Parameter sweep for Gate 3
+        sweep_df = None
+        if bot.get("sweep_fn"):
+            try:
+                sweep_df = bot["sweep_fn"](data, cost_model=DEFAULT_COST)
+            except Exception:
+                pass
+
+        rep = honesty_gate(result, data, bot["fn"], cost_model=DEFAULT_COST, sweep_df=sweep_df)
+        status_store.set_done(
+            bot_id, result, gate_report=rep, source=source,
+            data_start=str(data.index[0].date()),
+            data_end=str(data.index[-1].date()),
+            data_bars=len(data),
+        )
     except Exception as exc:
         status_store.set_error(bot_id, str(exc))
 

@@ -31,6 +31,8 @@ from harness.costs import CostModel, DEFAULT_COST
 WINDOW_RANGE = [30, 60, 120]
 ENTRY_Z_RANGE = [1.5, 2.0, 2.5]
 
+_RISK_FREE = 0.05  # 5% annual — matches harness/metrics.py
+
 # Number of bars used to fit the OLS hedge ratio (walk-forward guard)
 _OLS_TRAIN_BARS = 252
 
@@ -165,14 +167,15 @@ def _combined_metrics(ret_a: pd.Series, ret_b: pd.Series) -> dict:
     combined = (ret_a.loc[idx] + ret_b.loc[idx]) / 2.0
 
     ann_factor = 252
-    mean_r = combined.mean()
+    rf_daily = (1 + _RISK_FREE) ** (1.0 / ann_factor) - 1
+    excess = combined - rf_daily
     std_r = combined.std()
-    sharpe = (mean_r / std_r * np.sqrt(ann_factor)) if std_r > 0 else 0.0
+    sharpe = (excess.mean() / std_r * np.sqrt(ann_factor)) if std_r > 0 else 0.0
 
-    # CAGR from equity curve
+    # CAGR from equity curve — divide by starting value, not 1.0
     equity = (1 + combined).cumprod()
     n_years = len(combined) / ann_factor
-    cagr = float(equity.iloc[-1] ** (1.0 / n_years) - 1) if n_years > 0 else 0.0
+    cagr = float((equity.iloc[-1] / equity.iloc[0]) ** (1.0 / n_years) - 1) if n_years > 0 else 0.0
 
     # Max drawdown
     roll_max = equity.cummax()

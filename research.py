@@ -42,7 +42,7 @@ _UA = ("Mozilla/5.0 (compatible; BotBaseResearch/1.0; "
 
 _FEEDS = {
     "gold": "https://news.google.com/rss/search?q=gold%20price%20when:2d&hl=en-US&gl=US&ceid=US:en",
-    "trump": "https://news.google.com/rss/search?q=Donald%20Trump%20(economy%20OR%20tariffs%20OR%20dollar)%20when:2d&hl=en-US&gl=US&ceid=US:en",
+    "dollar": "https://news.google.com/rss/search?q=(US%20dollar%20DXY%20OR%20dollar%20index%20OR%20USD%20strength)%20when:2d&hl=en-US&gl=US&ceid=US:en",
     "geopolitics": "https://news.google.com/rss/search?q=(geopolitical%20tension%20OR%20war%20OR%20sanctions%20OR%20conflict)%20when:2d&hl=en-US&gl=US&ceid=US:en",
     "fed": "https://news.google.com/rss/search?q=Federal%20Reserve%20interest%20rates%20when:2d&hl=en-US&gl=US&ceid=US:en",
 }
