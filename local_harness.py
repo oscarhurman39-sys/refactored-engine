@@ -679,6 +679,80 @@ def print_walk_forward_results(name: str, oos_equity: pd.Series, period_results:
         print(f"  Combined OOS CAGR: {cagr:.1%}  |  OOS Sharpe: {sharpe:.2f}")
 
 # =============================================================================
+# 10b. PARAMETER OPTIMISATION (train/val split within a training window)
+# =============================================================================
+def optimize_strategy(
+    train_data,
+    strategy_class,
+    param_grid,
+    val_years:  float = 1.0,
+    cash:       float = INITIAL_CASH,
+    commission: float = EFFECTIVE_COMMISSION,
+) -> tuple[dict, float]:
+    """
+    Grid-search `param_grid` on the first portion of `train_data`, score each
+    combo on the last `val_years` as a held-out validation set.
+
+    Returns
+    -------
+    (best_params, best_val_sharpe)
+
+    If every combination raises an exception, returns the first parameter
+    combo in the grid with score -inf rather than (None, -inf), so the caller
+    can always unpack and pass the result to bt.run() without a TypeError.
+    """
+    from sklearn.model_selection import ParameterGrid
+
+    # BUG 1 FIX: original formula `int(len * (1 - val_years / (len/252)))`
+    # simplifies to `len - val_years*252` — written directly it's auditable.
+    # Also guards against a negative or near-zero split_idx.
+    val_bars  = int(val_years * 252)
+    split_idx = len(train_data) - val_bars
+    if split_idx <= 0 or val_bars < 20:
+        raise ValueError(
+            f"val_years={val_years} leaves split_idx={split_idx} with only "
+            f"{len(train_data)} bars — not enough for a meaningful split."
+        )
+
+    train_sub = train_data.iloc[:split_idx]
+    val_sub   = train_data.iloc[split_idx:]
+
+    best_score:  float = -np.inf
+    best_params: dict  = {}
+    first_valid: dict  = {}   # BUG 4 fallback seed
+
+    all_combos = list(ParameterGrid(param_grid))
+    if all_combos:
+        first_valid = all_combos[0]   # unconditional fallback if all combos fail
+
+    for params in all_combos:
+        # Viability filter: skip combos that crash on in-sample data.
+        # The train result itself is not scored — only val_sub determines rank.
+        try:
+            Backtest(train_sub, strategy_class, cash=cash, commission=commission).run(**params)
+        except Exception:   # BUG 2 FIX: bare except: swallows KeyboardInterrupt
+            continue
+
+        try:
+            val_res = Backtest(val_sub, strategy_class, cash=cash, commission=commission).run(**params)
+            score = val_res['Sharpe Ratio']
+            if not first_valid:
+                first_valid = params
+            if score > best_score:
+                best_score  = score
+                best_params = params
+        except Exception:   # BUG 2 FIX (second site)
+            continue
+
+    # BUG 4 FIX: returning (None, -inf) means the caller does bt.run(**None)
+    # → TypeError with no useful context.  Fall back to first combo instead.
+    if not best_params:
+        best_params = first_valid
+
+    return best_params, best_score
+
+
+# =============================================================================
 # 11. PARAMETER SENSITIVITY SWEEP (Bot 1)
 # =============================================================================
 def sensitivity_sweep(data):
