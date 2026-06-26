@@ -177,15 +177,8 @@ class Breakout(Strategy):
             name='Avg Volume',
         )
 
-        def true_atr(high, low, close, period):
-            h, l, c = pd.Series(high), pd.Series(low), pd.Series(close)
-            tr = pd.concat([h - l,
-                            (h - c.shift()).abs(),
-                            (l - c.shift()).abs()], axis=1).max(axis=1)
-            return tr.rolling(period).mean()
-
         self.atr = self.I(
-            lambda h, l, c: true_atr(h, l, c, self.atr_period),
+            lambda h, l, c: _true_atr(h, l, c, self.atr_period),
             self.data.High, self.data.Low, self.data.Close,
             name='ATR',
         )
@@ -351,6 +344,107 @@ def _rsi_series(close: pd.Series, period: int) -> pd.Series:
     loss  = (-delta.clip(upper=0)).ewm(alpha=1/period, adjust=False).mean()
     rs    = gain / loss.replace(0, np.nan)
     return (100 - 100 / (1 + rs)).fillna(50)
+
+
+def _true_atr(high, low, close, period: int) -> pd.Series:
+    """True ATR via Wilder's rolling mean — shared helper (used by Breakout and RiskManagedStrategy)."""
+    h, l, c = pd.Series(high), pd.Series(low), pd.Series(close)
+    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+    return tr.rolling(period).mean()
+
+
+# =============================================================================
+# 9b. RISK-MANAGED BASE STRATEGY
+# =============================================================================
+class RiskManagedStrategy(Strategy):
+    """
+    Base class that sizes every entry so that a 1× ATR adverse move equals
+    exactly `risk_per_trade` fraction of current equity, capped at
+    `max_exposure` of equity to prevent overleverage on calm/low-ATR days.
+
+    Subclasses must:
+      1. Call super().init() at the top of their own init() so the ATR
+         indicator is registered.  Forgetting this raises AttributeError
+         on the first risk_buy() call.
+      2. Override next() with their signal logic.
+    """
+    risk_per_trade: float = 0.02   # fraction of equity risked per trade
+    atr_stop_mult:  float = 2.0    # stop distance = atr_stop_mult × ATR
+    atr_period:     int   = 14
+    max_exposure:   float = 1.0    # never put more than 100% of equity in
+
+    def init(self):
+        # FIX 1 — was init_risk(): backtesting.py calls init() automatically.
+        # A separate init_risk() requires subclasses to remember to call it;
+        # if they forget, self.atr never exists and risk_buy() crashes at
+        # runtime with no obvious error. Use super().init() pattern instead.
+        self.atr = self.I(
+            lambda h, l, c: _true_atr(h, l, c, self.atr_period),
+            self.data.High, self.data.Low, self.data.Close,
+            name='ATR',
+        )
+
+    def risk_buy(self) -> None:
+        """
+        Enter long with position sized so the stop-loss risk equals
+        risk_per_trade × equity, capped at max_exposure × equity.
+
+        Size derivation:
+            risk_amount   = equity × risk_per_trade          (dollars)
+            stop_distance = ATR × atr_stop_mult              (dollars/share)
+            raw_shares    = risk_amount / stop_distance       (shares)
+            max_shares    = equity × max_exposure / price    (shares)
+            size          = min(raw_shares, max_shares)
+        """
+        atr = self.atr[-1]
+        if np.isnan(atr) or atr <= 0:
+            return
+
+        risk_amount   = self.equity * self.risk_per_trade
+        stop_distance = atr * self.atr_stop_mult
+        raw_shares    = risk_amount / stop_distance
+
+        # FIX 2 — cap position at max_exposure to avoid overleverage when
+        # ATR is unusually small (e.g. during holiday thin-trading sessions).
+        price      = self.data.Close[-1]
+        max_shares = (self.equity * self.max_exposure) / price
+        size       = min(raw_shares, max_shares)
+
+        # FIX 3 — guard against sub-1-share orders which backtesting.py
+        # either errors on or silently ignores depending on version.
+        if size < 1:
+            return
+
+        self.buy(size=int(size))
+
+    def next(self):
+        raise NotImplementedError("Override next() in your subclass.")
+
+
+# Example subclass — RiskManaged Trend Following
+class RiskManagedTrend(RiskManagedStrategy):
+    """
+    Bot 1 logic wrapped in the risk-management base.
+    Each entry is sized to risk 2% of equity on a 2×ATR stop.
+    """
+    n_fast = 50
+    n_slow = 200
+
+    def init(self):
+        super().init()   # ← registers ATR indicator
+        self.sma_fast = self.I(lambda x: pd.Series(x).rolling(self.n_fast).mean(), self.data.Close)
+        self.sma_slow = self.I(lambda x: pd.Series(x).rolling(self.n_slow).mean(), self.data.Close)
+
+    def next(self):
+        close, fast, slow = self.data.Close[-1], self.sma_fast[-1], self.sma_slow[-1]
+        if np.isnan(fast) or np.isnan(slow):
+            return
+        if self.position:
+            if fast < slow or close < slow:
+                self.position.close()
+        elif close > slow and fast > slow:
+            self.risk_buy()   # sized entry instead of self.buy()
+
 
 # =============================================================================
 # 10. WALK-FORWARD VALIDATION (sliding window with param optimisation)
