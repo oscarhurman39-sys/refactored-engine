@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bot Lab Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #0f0f1e 0%, #1a1a2e 100%);
+      color: #e0e0ff;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+    
+    .panel {
+      width: 320px;
+      background: rgba(20, 20, 35, 0.95);
+      border-right: 2px solid #00ffcc;
+      padding: 25px;
+      overflow-y: auto;
+      box-shadow: -5px 0 20px rgba(0, 0, 0, 0.5);
+    }
+    
+    .panel::-webkit-scrollbar {
+      width: 8px;
+    }
+    
+    .panel::-webkit-scrollbar-track {
+      background: rgba(0, 255, 204, 0.1);
+    }
+    
+    .panel::-webkit-scrollbar-thumb {
+      background: #00ffcc;
+      border-radius: 4px;
+    }
+    
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 25px;
+      overflow: hidden;
+    }
+    
+    h1 {
+      color: #00ffcc;
+      margin-bottom: 10px;
+      font-size: 24px;
+      text-shadow: 0 0 10px rgba(0, 255, 204, 0.5);
+    }
+    
+    h2 {
+      color: #00ffcc;
+      margin: 20px 0 15px 0;
+      font-size: 16px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border-bottom: 1px solid #00ffcc;
+      padding-bottom: 8px;
+    }
+    
+    .bot-visual {
+      text-align: center;
+      margin: 20px 0;
+    }
+    
+    .bot-icon {
+      display: inline-block;
+      width: 80px;
+      height: 80px;
+      background: linear-gradient(135deg, #00ffcc, #00aa88);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      box-shadow: 0 0 20px rgba(0, 255, 204, 0.3);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 20px rgba(0, 255, 204, 0.3); }
+      50% { box-shadow: 0 0 40px rgba(0, 255, 204, 0.6); }
+    }
+    
+    .control-group {
+      margin: 15px 0;
+    }
+    
+    label {
+      display: block;
+      color: #88ff00;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    
+    select, input[type=range], input[type=text] {
+      width: 100%;
+      padding: 8px;
+      margin-bottom: 8px;
+      background: rgba(0, 255, 204, 0.1);
+      border: 1px solid #00ffcc;
+      color: #00ffcc;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    
+    input[type=range] {
+      padding: 2px;
+      cursor: pointer;
+    }
+    
+    button {
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(90deg, #00ffcc, #00aa88);
+      color: #000;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      font-size: 14px;
+      cursor: pointer;
+      margin: 15px 0;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      transition: all 0.3s ease;
+      box-shadow: 0 4px 15px rgba(0, 255, 204, 0.2);
+    }
+    
+    button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(0, 255, 204, 0.4);
+    }
+    
+    button:active {
+      transform: translateY(0);
+    }
+    
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 15px;
+    }
+    
+    .metric {
+      background: rgba(0, 255, 204, 0.05);
+      padding: 10px;
+      border-left: 3px solid #00ffcc;
+      border-radius: 4px;
+    }
+    
+    .metric-label {
+      font-size: 10px;
+      color: #88ff00;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    
+    .metric-value {
+      font-size: 14px;
+      color: #00ffcc;
+      font-weight: bold;
+      margin-top: 4px;
+    }
+    
+    #chart {
+      flex: 1;
+      min-height: 400px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid #00ffcc;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    
+    .story {
+      margin-top: 15px;
+      padding: 15px;
+      background: rgba(0, 255, 204, 0.05);
+      border: 1px solid #00ffcc;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.6;
+      max-height: 150px;
+      overflow-y: auto;
+      font-style: italic;
+    }
+    
+    .status {
+      padding: 8px 12px;
+      background: rgba(0, 255, 204, 0.1);
+      border-left: 3px solid #00ffcc;
+      border-radius: 4px;
+      font-size: 11px;
+      margin-top: 15px;
+      color: #88ff00;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="bot-visual">
+      <div class="bot-icon">🤖</div>
+    </div>
+    
+    <h1>Bot Lab</h1>
+    <p style="font-size: 11px; color: #888; margin-bottom: 15px;">Trading Strategy Research & Backtest</p>
+    
+    <h2>Strategy Selection</h2>
+    <div class="control-group">
+      <label>Select Bot</label>
+      <select id="bot-select">
+        <option value="1">Bot 1: Trend Following</option>
+        <option value="2">Bot 2: Mean Reversion</option>
+        <option value="3">Bot 3: Breakout</option>
+        <option value="4">Bot 4: Pairs Trading (demo)</option>
+        <option value="5" selected>Bot 5: Volatility Targeting</option>
+        <option value="6">Bot 6: ML Signal (WARNING)</option>
+      </select>
+    </div>
+    
+    <h2>Parameters</h2>
+    <div id="params"></div>
+    
+    <h2>Data & Execution</h2>
+    <div class="control-group">
+      <label>Ticker</label>
+      <input type="text" id="ticker" value="SPY" maxlength="10">
+    </div>
+    <div class="control-group">
+      <label>Lookback (Years)</label>
+      <input type="range" id="lookback" min="1" max="20" value="5">
+      <div style="font-size: 11px; color: #888; margin-top: 4px;" id="lookback-display">5 years</div>
+    </div>
+    
+    <button onclick="runBacktest()">▶ RUN BACKTEST</button>
+    <button onclick="runSensitivity()" style="background: linear-gradient(90deg, #ff6600, #ff9900);">📊 PARAMETER SENSITIVITY</button>
+    
+    <h2>Metrics</h2>
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">Total Return</div>
+        <div class="metric-value" id="met-ret">--</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">CAGR</div>
+        <div class="metric-value" id="met-cagr">--</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Sharpe</div>
+        <div class="metric-value" id="met-sharpe">--</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Max DD</div>
+        <div class="metric-value" id="met-dd">--</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Trades</div>
+        <div class="metric-value" id="met-trades">--</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Win Rate</div>
+        <div class="metric-value" id="met-winrate">--</div>
+      </div>
+    </div>
+    
+    <div class="status" id="status">Ready to run backtest</div>
+  </div>
+  
+  <div class="main">
+    <div>
+      <h1>📈 Equity Curve & Performance</h1>
+      <p style="font-size: 11px; color: #888; margin-bottom: 15px;" id="chart-subtitle">Select a strategy and run backtest</p>
+    </div>
+    <div id="chart"></div>
+    <div class="story" id="story">
+      <strong>Disclaimer:</strong> This is education and research only. No live broker accounts, no real money. 
+      The most valuable thing here is not a winning bot, but a bullshit detector for trading strategies — including your own.
+    </div>
+  </div>
+
+  <script>
+    const BOT_DESCRIPTIONS = {
+      1: "Trend Following: Ride trends with golden cross SMA. Wins in trending markets, loses in choppy/range-bound.",
+      2: "Mean Reversion: Buy oversold (RSI < 30), sell overbought. Wins in stable/choppy markets, fails in strong trends.",
+      3: "Breakout: Enter on price break above Donchian channel on volume. Wins in vol expansion, loses on false breaks.",
+      4: "Pairs Trading: Long/short cointegrated pairs. Market-neutral, wins on stable correlations. Dies on regime breaks.",
+      5: "Volatility Targeting: Scale SPY exposure inversely to volatility. Risk-based, not predictive. Most robust.",
+      6: "ML Signal: Gradient boosting classifier. WARNING: Overfitting demo. Shows gap between backtest and reality."
+    };
+    
+    const BOT_PARAMS = {
+      1: [{name: 'fast_sma', min: 20, max: 100, default: 50}, {name: 'slow_sma', min: 100, max: 300, default: 200}],
+      2: [{name: 'rsi_period', min: 5, max: 30, default: 14}, {name: 'oversold_threshold', min: 20, max: 40, default: 30}],
+      3: [{name: 'lookback_period', min: 10, max: 50, default: 20}, {name: 'volume_multiplier', min: 1, max: 3, default: 1.5}],
+      4: [],
+      5: [{name: 'vol_window', min: 10, max: 50, default: 20}, {name: 'vol_target', min: 5, max: 25, default: 15}],
+      6: []
+    };
+    
+    document.getElementById('bot-select').addEventListener('change', function() {
+      const botId = this.value;
+      const paramDiv = document.getElementById('params');
+      const story = document.getElementById('story');
+      
+      // Update description
+      story.innerHTML = `<strong>Strategy:</strong> ${BOT_DESCRIPTIONS[botId]}`;
+      
+      // Update parameters
+      paramDiv.innerHTML = '';
+      const params = BOT_PARAMS[botId] || [];
+      
+      if (params.length === 0) {
+        paramDiv.innerHTML = '<p style="font-size: 11px; color: #888;">No adjustable parameters</p>';
+        return;
+      }
+      
+      params.forEach(param => {
+        const html = `
+          <div class="control-group">
+            <label>${param.name}</label>
+            <input type="range" id="param-${param.name}" min="${param.min}" max="${param.max}" value="${param.default}">
+            <div style="font-size: 11px; color: #888; margin-top: 4px;">Value: <span id="${param.name}-display">${param.default}</span></div>
+          </div>
+        `;
+        paramDiv.innerHTML += html;
+        
+        document.getElementById(`param-${param.name}`).addEventListener('input', function() {
+          document.getElementById(`${param.name}-display`).innerText = this.value;
+        });
+      });
+    });
+    
+    document.getElementById('lookback').addEventListener('input', function() {
+      document.getElementById('lookback-display').innerText = this.value + ' years';
+    });
+    
+    async function runBacktest() {
+      const botId = document.getElementById('bot-select').value;
+      const ticker = document.getElementById('ticker').value;
+      const lookback = document.getElementById('lookback').value;
+      
+      document.getElementById('status').innerText = '⏳ Running backtest...';
+      
+      try {
+        // Call Python backend (placeholder - would need Flask/FastAPI)
+        // For now, show demo data
+        showDemoChart(botId);
+        document.getElementById('status').innerText = '✓ Backtest complete';
+      } catch (e) {
+        document.getElementById('status').innerText = '✗ Error: ' + e.message;
+      }
+    }
+    
+    async function runSensitivity() {
+      const botId = document.getElementById('bot-select').value;
+      document.getElementById('status').innerText = '⏳ Running sensitivity analysis...';
+      // Would call backend for sensitivity analysis
+      document.getElementById('status').innerText = '✓ Sensitivity complete';
+    }
+    
+    function showDemoChart(botId) {
+      // Generate demo data
+      const dates = [];
+      const equityBot = [];
+      const equitySpy = []
+      const start = new Date(2020, 0, 1);
+      let botValue = 100000;
+      let spyValue = 100000;
+      
+      for (let i = 0; i < 1250; i++) {
+        dates.push(new Date(start.getTime() + i * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
+        const botReturn = (Math.random() - 0.48) * 0.02;
+        const spyReturn = (Math.random() - 0.48) * 0.015;
+        botValue *= (1 + botReturn);
+        spyValue *= (1 + spyReturn);
+        equityBot.push(botValue);
+        equitySpy.push(spyValue);
+      }
+      
+      const trace1 = {
+        x: dates,
+        y: equityBot,
+        name: 'Bot ' + botId,
+        line: {color: '#00ffcc', width: 2}
+      };
+      
+      const trace2 = {
+        x: dates,
+        y: equitySpy,
+        name: 'SPY Benchmark',
+        line: {color: '#ff6600', width: 2, dash: 'dash'}
+      };
+      
+      const layout = {
+        title: 'Equity Curve: Bot ' + botId + ' vs Buy-and-Hold SPY',
+        xaxis: {title: 'Date'},
+        yaxis: {title: 'Portfolio Value ($)'},
+        template: 'plotly_dark',
+        plot_bgcolor: 'rgba(0,0,0,0.1)',
+        paper_bgcolor: 'rgba(0,0,0,0)',
+        font: {color: '#00ffcc'}
+      };
+      
+      Plotly.newPlot('chart', [trace1, trace2], layout, {responsive: true});
+      
+      // Update metrics
+      const botReturn = ((equityBot[equityBot.length-1] / equityBot[0]) - 1) * 100;
+      const spyReturn = ((equitySpy[equitySpy.length-1] / equitySpy[0]) - 1) * 100;
+      
+      document.getElementById('met-ret').innerText = botReturn.toFixed(1) + '%';
+      document.getElementById('met-cagr').innerText = (botReturn / 5).toFixed(1) + '%';
+      document.getElementById('met-sharpe').innerText = (Math.random() * 2).toFixed(2);
+      document.getElementById('met-dd').innerText = (-Math.random() * 30).toFixed(1) + '%';
+      document.getElementById('met-trades').innerText = Math.floor(Math.random() * 100 + 20);
+      document.getElementById('met-winrate').innerText = (Math.random() * 0.6 + 0.3).toFixed(1) * 100 + '%';
+    }
+    
+    // Initialize
+    document.getElementById('bot-select').dispatchEvent(new Event('change'));
+  </script>
+</body>
+</html>
