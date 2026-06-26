@@ -28,7 +28,7 @@
       --sidebar-w: 220px;
       --detail-w:  288px;
       --topbar-h:  44px;
-      --term-h:    112px;
+      --term-h:    44px;
       --blue:   #3b82f6;
       --green:  #22c55e;
       --orange: #f97316;
@@ -247,42 +247,129 @@
     #dt-empty .de-icon { font-size: 32px; opacity: 0.3; }
     #dt-empty p { font-size: 11px; text-align: center; line-height: 1.5; }
 
-    /* ── TERMINAL ── */
-    #terminal {
+    /* ── STATUS BAR (always visible, 44px) ── */
+    #statusbar {
       position: fixed; bottom: 0; left: 0; right: 0; height: var(--term-h);
-      background: #1a1d23; border-top: 1px solid #2d3139; display: flex; flex-direction: column;
-      z-index: 150;
+      background: var(--surface); border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; padding: 0 10px; z-index: 200;
     }
-    .term-tabs {
-      display: flex; align-items: stretch; border-bottom: 1px solid #2d3139; flex-shrink: 0; height: 32px;
+    #panel-toggle {
+      flex-shrink: 0; background: none; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; transition: all 0.15s; line-height: 1;
     }
-    .term-tab {
-      padding: 0 14px; font-size: 11px; color: #6b7280; cursor: pointer; display: flex; align-items: center;
-      border-right: 1px solid #2d3139; transition: color 0.15s; user-select: none;
+    #panel-toggle:hover { background: #f3f4f6; color: var(--text); }
+    #agent-chips { display: flex; align-items: center; gap: 6px; flex: 1; overflow: hidden; }
+    .agent-chip {
+      display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px;
+      border: 1px solid var(--border); border-radius: 20px; background: #f9fafb;
+      font-size: 10px; white-space: nowrap; cursor: pointer; transition: all 0.15s; flex-shrink: 0;
     }
-    .term-tab.active { color: #e5e7eb; border-bottom: 1px solid var(--accent); }
-    .term-tab:hover:not(.active) { color: #9ca3af; }
-    .term-controls { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
-    .term-ctrl-btn {
-      background: none; border: none; color: #6b7280; font-size: 11px; cursor: pointer; padding: 2px 6px;
-      border-radius: 3px; transition: color 0.1s;
+    .agent-chip:hover { background: #f3f4f6; }
+    .agent-chip.selected { border-color: currentColor; background: #fff; }
+    .agent-chip .ch-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    .agent-chip .ch-name { font-weight: 600; color: var(--text); }
+    .agent-chip .ch-val { color: var(--muted); font-family: 'SF Mono',monospace; font-size: 9px; }
+    .agent-chip .ch-val.up { color: #16a34a; }
+    .agent-chip .ch-val.dn { color: #dc2626; }
+    .agent-chip .ch-val.running { color: var(--accent); animation: badge-pulse 1.2s infinite; }
+    .agent-chip .ch-verdict {
+      font-size: 8px; font-weight: 700; padding: 1px 4px; border-radius: 8px; margin-left: 2px;
     }
-    .term-ctrl-btn:hover { color: #9ca3af; }
-    #term-body { flex: 1; overflow-y: auto; padding: 4px 0; font-family: 'SF Mono','Fira Code',monospace; font-size: 11px; }
-    #term-body::-webkit-scrollbar { width: 4px; }
-    #term-body::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
-    .tl { display: flex; gap: 0; padding: 1px 12px; line-height: 1.6; }
-    .tl-time { color: #374151; flex-shrink: 0; width: 64px; }
-    .tl-agent { font-weight: 700; flex-shrink: 0; width: 80px; overflow: hidden; }
-    .tl-lvl { flex-shrink: 0; width: 62px; }
+    .ch-verdict.promising { background: #f0fdf4; color: #15803d; }
+    .ch-verdict.cost-fragile { background: #fffbeb; color: #92400e; }
+    .ch-verdict.noise { background: #fef2f2; color: #991b1b; }
+    .ch-verdict.insufficient-sample { background: #faf5ff; color: #6d28d9; }
+    #sb-print-btn {
+      flex-shrink: 0; padding: 5px 14px; border-radius: 7px; border: none;
+      background: var(--accent); color: #fff; font-size: 11px; font-weight: 700;
+      cursor: pointer; transition: opacity 0.15s; white-space: nowrap;
+    }
+    #sb-print-btn:hover { opacity: 0.85; }
+
+    /* ── RESULTS PANEL (slides up from statusbar) ── */
+    #results-panel {
+      position: fixed; bottom: var(--term-h); left: 0; right: 0;
+      height: 0; overflow: hidden;
+      transition: height 0.22s cubic-bezier(0.4,0,0.2,1);
+      background: var(--surface); border-top: 1px solid var(--border);
+      z-index: 195; display: flex; flex-direction: column;
+    }
+    #results-panel.open { height: 212px; }
+    .rp-tabs {
+      display: flex; align-items: stretch; border-bottom: 1px solid var(--border);
+      flex-shrink: 0; height: 30px;
+    }
+    .rp-tab {
+      padding: 0 14px; font-size: 10px; font-weight: 600; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--dim); cursor: pointer;
+      display: flex; align-items: center; border-right: 1px solid var(--border);
+      transition: color 0.15s; user-select: none;
+    }
+    .rp-tab.active { color: var(--accent); border-bottom: 2px solid var(--accent); }
+    .rp-tab:hover:not(.active) { color: var(--muted); }
+    .rp-controls { margin-left: auto; display: flex; align-items: center; gap: 6px; padding: 0 10px; }
+    .rp-ctrl-btn {
+      background: none; border: 1px solid var(--border); color: var(--muted);
+      font-size: 10px; cursor: pointer; padding: 2px 8px; border-radius: 4px; transition: all 0.1s;
+    }
+    .rp-ctrl-btn:hover { color: var(--text); background: #f3f4f6; }
+    .rp-body { flex: 1; overflow: hidden; }
+    /* RESULTS tab — horizontal scrolling cards */
+    #rp-results { overflow-x: auto; overflow-y: hidden; }
+    #rp-results::-webkit-scrollbar { height: 4px; }
+    #rp-results::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    #result-cards {
+      display: flex; gap: 10px; padding: 10px 12px; height: 100%;
+      align-items: stretch; width: max-content;
+    }
+    .rc {
+      width: 168px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+      background: #fafbfc; cursor: pointer; transition: all 0.15s;
+      position: relative; overflow: hidden;
+    }
+    .rc:hover { border-color: #c7d2fe; background: #fff; transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .rc.selected { border-color: var(--accent); background: #eff6ff; }
+    .rc-bar { position: absolute; top: 0; left: 0; right: 0; height: 3px; border-radius: 10px 10px 0 0; }
+    .rc-header { display: flex; align-items: center; gap: 6px; }
+    .rc-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .rc-name { font-size: 11px; font-weight: 700; color: var(--text); flex: 1; }
+    .rc-status {
+      font-size: 8px; font-weight: 700; padding: 1px 5px; border-radius: 8px; text-transform: uppercase;
+    }
+    .rc-status.idle    { background: #f3f4f6; color: var(--dim); }
+    .rc-status.running { background: #eff6ff; color: var(--accent); animation: badge-pulse 1.2s infinite; }
+    .rc-status.done    { background: #f0fdf4; color: #16a34a; }
+    .rc-status.error   { background: #fef2f2; color: #dc2626; }
+    .rc-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .rc-metric .rmk { font-size: 8px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; display: block; font-family: 'SF Mono',monospace; }
+    .rc-metric .rmv { font-size: 13px; font-weight: 700; font-family: 'SF Mono',monospace; color: var(--text); }
+    .rc-verdict {
+      font-size: 9px; font-weight: 700; padding: 3px 7px; border-radius: 6px; text-align: center;
+      margin-top: auto; letter-spacing: 0.04em;
+    }
+    .rc-verdict.promising            { background: #f0fdf4; color: #15803d; border: 1px solid #86efac; }
+    .rc-verdict.cost-fragile         { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+    .rc-verdict.noise                { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
+    .rc-verdict.insufficient-sample  { background: #faf5ff; color: #6d28d9; border: 1px solid #c4b5fd; }
+    .rc-verdict.idle                 { background: #f9fafb; color: var(--dim); border: 1px solid var(--border); }
+    /* LOG tab */
+    #rp-log { overflow-y: auto; }
+    #rp-log::-webkit-scrollbar { width: 4px; }
+    #rp-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    #term-body { padding: 4px 0; font-family: 'SF Mono','Fira Code',monospace; font-size: 10px; }
+    .tl { display: flex; gap: 0; padding: 1px 12px; line-height: 1.65; }
+    .tl-time { color: var(--border); flex-shrink: 0; width: 60px; }
+    .tl-agent { font-weight: 700; flex-shrink: 0; width: 78px; overflow: hidden; }
+    .tl-lvl { flex-shrink: 0; width: 60px; }
     .tl-lvl.INFO    { color: #60a5fa; }
-    .tl-lvl.SUCCESS { color: #4ade80; }
-    .tl-lvl.ERROR   { color: #f87171; }
-    .tl-lvl.IDLE    { color: #6b7280; }
-    .tl-lvl.RUNNING { color: #a78bfa; }
-    .tl-msg { color: #9ca3af; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tl-msg.msg-success { color: #4ade80; }
-    .tl-msg.msg-error   { color: #f87171; }
+    .tl-lvl.SUCCESS { color: #16a34a; }
+    .tl-lvl.ERROR   { color: #dc2626; }
+    .tl-lvl.IDLE    { color: var(--dim); }
+    .tl-lvl.RUNNING { color: var(--accent); }
+    .tl-msg { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tl-msg.msg-success { color: #16a34a; }
+    .tl-msg.msg-error   { color: #dc2626; }
 
     /* ── MISC ── */
     #toast {
@@ -311,8 +398,9 @@
       #sidebar, #detail { display: none; }
     }
     @media (max-width: 600px) {
-      :root { --term-h: 80px; }
       .tc:nth-child(n+3) { display: none; }
+      .agent-chip:nth-child(n+4) { display: none; }
+      #results-panel.open { height: 220px; }
     }
   </style>
 </head>
@@ -330,7 +418,7 @@
     <!-- LEFT SIDEBAR -->
     <aside id="sidebar">
       <div class="sb-section">
-        <button class="sb-btn-run-all" id="btn-run-all">&#128176; Print Money</button>
+        <button class="sb-btn-run-all" id="btn-run-all" onclick="runAll()">&#128176; Print Money</button>
       </div>
       <div class="sb-section" id="sb-agents">
         <div class="sb-head open" onclick="toggleSection(this)">
@@ -451,17 +539,29 @@
     </aside>
   </div>
 
-  <!-- BOTTOM TERMINAL -->
-  <div id="terminal">
-    <div class="term-tabs">
-      <div class="term-tab active">TERMINAL</div>
-      <div class="term-tab">EVENT LOG</div>
-      <div class="term-controls">
-        <button class="term-ctrl-btn" onclick="clearLog()">Clear</button>
-        <button class="term-ctrl-btn" id="research-btn" onclick="openResearch()">Research &#128200;</button>
+  <!-- RESULTS PANEL (slides up from statusbar) -->
+  <div id="results-panel">
+    <div class="rp-tabs">
+      <div class="rp-tab active" id="rp-tab-results" onclick="switchTab('results')">Results</div>
+      <div class="rp-tab" id="rp-tab-log" onclick="switchTab('log')">Log</div>
+      <div class="rp-controls">
+        <button class="rp-ctrl-btn" onclick="clearLog()">Clear log</button>
+        <button class="rp-ctrl-btn" onclick="openResearch()">Research &#128200;</button>
       </div>
     </div>
-    <div id="term-body"></div>
+    <div class="rp-body" id="rp-results">
+      <div id="result-cards"></div>
+    </div>
+    <div class="rp-body" id="rp-log" style="display:none">
+      <div id="term-body"></div>
+    </div>
+  </div>
+
+  <!-- STATUS BAR (always visible, 44px) -->
+  <div id="statusbar">
+    <button id="panel-toggle" onclick="togglePanel()" title="Toggle results panel">&#9650;</button>
+    <div id="agent-chips"></div>
+    <button id="sb-print-btn" onclick="runAll()">&#128176; Print Money</button>
   </div>
 
   <!-- RESEARCH DRAWER -->
@@ -1323,6 +1423,109 @@
 
   function clearLog() { termLines = []; termBody.innerHTML = ''; }
 
+  // ─── RESULTS PANEL TOGGLE ─────────────────────────────────────────────────
+  let _panelOpen = false;
+  let _activeTab = 'results';
+
+  function togglePanel(forceOpen) {
+    _panelOpen = forceOpen !== undefined ? forceOpen : !_panelOpen;
+    const panel = document.getElementById('results-panel');
+    const btn   = document.getElementById('panel-toggle');
+    panel.classList.toggle('open', _panelOpen);
+    btn.innerHTML = _panelOpen ? '&#9660;' : '&#9650;';
+  }
+
+  function switchTab(tab) {
+    _activeTab = tab;
+    document.getElementById('rp-tab-results').classList.toggle('active', tab === 'results');
+    document.getElementById('rp-tab-log').classList.toggle('active', tab === 'log');
+    document.getElementById('rp-results').style.display = tab === 'results' ? '' : 'none';
+    document.getElementById('rp-log').style.display     = tab === 'log'     ? '' : 'none';
+    if (tab === 'log') {
+      const logEl = document.getElementById('rp-log');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  }
+
+  // ─── STATUS CHIPS (bottom bar) ────────────────────────────────────────────
+  function renderStatusChips() {
+    const container = document.getElementById('agent-chips');
+    container.innerHTML = '';
+    Object.entries(botsData).forEach(([id, def]) => {
+      const st  = statusData[id] || {};
+      const col = BOT_COLORS[id];
+      const status = st.status || 'idle';
+      const m = st.metrics || {};
+      const verdict = st.verdict || '';
+
+      let valHtml = '';
+      if (status === 'running') {
+        valHtml = `<span class="ch-val running">running…</span>`;
+      } else if (status === 'done' && m.cagr != null) {
+        const pct = (m.cagr * 100).toFixed(1);
+        const cls = m.cagr >= 0 ? 'up' : 'dn';
+        valHtml = `<span class="ch-val ${cls}">${m.cagr >= 0 ? '+' : ''}${pct}%</span>`;
+        if (verdict) {
+          const vKey = verdict.replace(/\s+/g, '-');
+          valHtml += `<span class="ch-verdict ${vKey}">${verdict === 'promising' ? '★' : verdict === 'cost-fragile' ? '⚠' : verdict === 'noise' ? '✗' : '~'}</span>`;
+        }
+      } else if (status === 'error') {
+        valHtml = `<span class="ch-val dn">error</span>`;
+      } else {
+        valHtml = `<span class="ch-val">idle</span>`;
+      }
+
+      const chip = document.createElement('div');
+      chip.className = 'agent-chip' + (selectedBot === id ? ' selected' : '');
+      chip.style.color = col;
+      chip.onclick = () => { selectBot(id); togglePanel(true); switchTab('results'); };
+      chip.innerHTML = `
+        <span class="ch-dot" style="background:${col}"></span>
+        <span class="ch-name">${def.name || id}</span>
+        ${valHtml}`;
+      container.appendChild(chip);
+    });
+  }
+
+  // ─── RESULT CARDS (expanded panel RESULTS tab) ────────────────────────────
+  function renderResultCards() {
+    const container = document.getElementById('result-cards');
+    container.innerHTML = '';
+    Object.entries(botsData).forEach(([id, def]) => {
+      const st     = statusData[id] || {};
+      const col    = BOT_COLORS[id];
+      const status = st.status || 'idle';
+      const m      = st.metrics || {};
+      const verdict = st.verdict || '';
+
+      const fmtPct = v => v == null ? '—' : ((v * 100).toFixed(1) + '%');
+      const fmtN   = v => v == null ? '—' : (typeof v === 'number' ? v.toFixed(2) : v);
+
+      const cagrColor = (m.cagr || 0) >= 0 ? '#16a34a' : '#dc2626';
+      const verdictKey = verdict ? verdict.replace(/\s+/g, '-') : (status === 'idle' ? 'idle' : '');
+      const verdictLabel = verdict || (status === 'running' ? 'Running…' : status === 'error' ? 'Error' : 'Not run yet');
+
+      const card = document.createElement('div');
+      card.className = 'rc' + (selectedBot === id ? ' selected' : '');
+      card.onclick = () => selectBot(id);
+      card.innerHTML = `
+        <div class="rc-bar" style="background:${col}"></div>
+        <div class="rc-header">
+          <div class="rc-dot" style="background:${col}"></div>
+          <span class="rc-name">${def.name || id}</span>
+          <span class="rc-status ${status}">${status}</span>
+        </div>
+        <div class="rc-metrics">
+          <div class="rc-metric"><span class="rmk">CAGR</span><span class="rmv" style="color:${cagrColor}">${fmtPct(m.cagr)}</span></div>
+          <div class="rc-metric"><span class="rmk">Sharpe</span><span class="rmv">${fmtN(m.sharpe)}</span></div>
+          <div class="rc-metric"><span class="rmk">Max DD</span><span class="rmv" style="color:#dc2626">${fmtPct(m.max_drawdown)}</span></div>
+          <div class="rc-metric"><span class="rmk">Trades</span><span class="rmv">${m.num_trades ?? '—'}</span></div>
+        </div>
+        <div class="rc-verdict ${verdictKey}">${verdictLabel}</div>`;
+      container.appendChild(card);
+    });
+  }
+
   function escHtml(s) {
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   }
@@ -1407,9 +1610,11 @@
   async function runAll() {
     const ids = Object.keys(botsData);
     addLog('system', 'INFO', `Deploying all ${ids.length} agents...`);
+    togglePanel(true);
+    switchTab('results');
     for (const id of ids) runBot(id);
   }
-  document.getElementById('btn-run-all').onclick = runAll;
+  // btn-run-all and sb-print-btn both call runAll() via onclick in HTML
 
   // ─── API POLLING ───────────────────────────────────────────────────────────
   let prevStatuses = {};
@@ -1445,6 +1650,8 @@
       prevStatuses = JSON.parse(JSON.stringify(data));
       statusData = data;
       renderSidebar();
+      renderStatusChips();
+      renderResultCards();
       if (selectedBot) renderDetailPanel(selectedBot);
     } catch (e) {
       setConnected(false);
@@ -1630,6 +1837,8 @@
     setTimeout(() => loading.style.display = 'none', 400);
 
     await fetchStatus();
+    renderStatusChips();
+    renderResultCards();
     await fetchQuotes();
     fetchSignals();
 
