@@ -1,0 +1,23 @@
+# Research / experiment dependencies — NOT for the HuggingFace Spaces app.
+#
+# The Flask service (requirements.txt) must stay lean enough for the HF Spaces
+# free tier.  These heavier packages power the standalone master_pipeline.py
+# (insider scraping + social sentiment + FinBERT).  Install only when running
+# that research pipeline locally:
+#
+#     pip install -r requirements-research.txt
+#
+# FinBERT (transformers + torch) is large (~1 GB+).  master_pipeline.py runs
+# WITHOUT it — falling back to a transparent keyword lexicon — so install the
+# FinBERT extras only if you want the real model.
+
+requests>=2.31
+beautifulsoup4>=4.12
+playwright>=1.40            # then: playwright install chromium
+
+# ── FinBERT extras (optional, large) ────────────────────────────────────────
+# transformers>=4.40
+# torch>=2.2
+
+# ── Reddit API (optional; alternative to the public JSON endpoint) ───────────
+# praw>=7.7
