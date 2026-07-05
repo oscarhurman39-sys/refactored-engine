@@ -154,14 +154,26 @@ def generate_sentiment_signal(
     "confirmation filter" mode.
     """
     flat = pd.Series(0, index=price_df.index, dtype=int)
-    aligned_sent = pd.Series(0.0, index=price_df.index)
     if sent_df is None or sent_df.empty:
-        return flat, aligned_sent
+        return flat, pd.Series(np.nan, index=price_df.index)
 
-    sent = sent_df.set_index("date").sort_index()
-    sent = sent.reindex(price_df.index).fillna({"mentions": 0, "sentiment": 0.0}).fillna(0.0)
-    sent["mentions_avg"] = sent["mentions"].rolling(5, min_periods=1).mean()
-    aligned_sent = sent["sentiment"].copy()
+    # Roll non-trading dates (weekends/holidays) forward to the next trading
+    # day so weekend chatter lands on Monday instead of being dropped.
+    raw = sent_df.copy()
+    pos = price_df.index.searchsorted(pd.DatetimeIndex(raw["date"]), side="left")
+    keep = pos < len(price_df.index)
+    raw = raw.loc[keep]
+    raw["_w"] = raw["sentiment"] * raw["mentions"]
+    raw["date"] = price_df.index[pos[keep]]
+    agg = raw.groupby("date").agg(mentions=("mentions", "sum"), _w=("_w", "sum"))
+    agg["sentiment"] = np.where(agg["mentions"] > 0, agg["_w"] / agg["mentions"], 0.0)
+
+    sent = agg.reindex(price_df.index)
+    aligned_sent = sent["sentiment"].copy()          # NaN = no data that day
+    sent = sent.fillna({"mentions": 0, "sentiment": 0.0})
+    # Spike is measured against the PREVIOUS 5 days' average (shifted so the
+    # current day's own count can't inflate its baseline).
+    sent["mentions_avg"] = sent["mentions"].rolling(5, min_periods=1).mean().shift(1)
 
     entry = (sent["mentions"] > mention_threshold * sent["mentions_avg"]) & \
             (sent["sentiment"] > sentiment_threshold)
@@ -195,7 +207,9 @@ def generate_combined_signal(
                      Highest conviction, fewest trades.
     mode="confirm" → long on the insider signal, but ONLY while sentiment is not
                      bearish (daily_sentiment >= confirm_floor).  Sentiment acts
-                     as a veto/confirmation filter on the insider edge.
+                     as a veto/confirmation filter on the insider edge.  Days
+                     with NO sentiment reading (NaN) do NOT confirm — a missing
+                     data point is not evidence of neutral sentiment.
     """
     insider_sig, sentiment_sig = insider_sig.align(sentiment_sig, join="outer", fill_value=0)
     if mode == "and":
@@ -203,7 +217,8 @@ def generate_combined_signal(
     if mode == "confirm":
         if daily_sentiment is None:
             raise ValueError("mode='confirm' requires daily_sentiment")
-        ds = daily_sentiment.reindex(insider_sig.index).fillna(0.0)
+        ds = daily_sentiment.reindex(insider_sig.index)
+        # NaN >= floor evaluates False, so missing-data days veto the trade.
         return ((insider_sig == 1) & (ds >= confirm_floor)).astype(int)
     raise ValueError(f"unknown combine mode: {mode!r}")
 
@@ -227,6 +242,10 @@ class MiniHarness:
         df["Asset_Ret"] = df["Close"].pct_change().fillna(0.0)
         df["Strat_Gross"] = df["Position"] * df["Asset_Ret"]
         pos_change = df["Position"].diff().abs().fillna(0)
+        # Charge the closing exit if still in position on the final bar —
+        # otherwise a signal that ends long gets its last exit for free.
+        if len(df) and df["Position"].iloc[-1] > 0:
+            pos_change.iloc[-1] += df["Position"].iloc[-1]
         df["Slippage"] = pos_change * self.slippage               # ← cost on turnover
         df["Strat_Net"] = df["Strat_Gross"] - df["Slippage"]
         df["Bench_Equity"] = self.initial * (1 + df["Asset_Ret"]).cumprod()
@@ -243,7 +262,8 @@ class MiniHarness:
         daily = df[ret].dropna()
         sharpe = (daily.mean() / daily.std()) * np.sqrt(252) if daily.std() != 0 else 0.0
         dd = ((df[eq] / df[eq].cummax()) - 1).min() * 100
-        trades = df["Position"].diff().abs().sum() if use_strat else 0
+        # Round trips: each 0→1 transition is one entry (position is 0/1).
+        trades = int((df["Position"].diff() > 0).sum()) if use_strat else 0
         exposure = (df["Position"] > 0).mean() * 100 if use_strat else 100.0
         return {
             "TotalReturn%": total_ret,

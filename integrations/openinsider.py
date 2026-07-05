@@ -157,11 +157,16 @@ def _parse_openinsider_html(html: str) -> pd.DataFrame:
         "value":       col("value"),
     }
 
+    known = [v for v in idx.values() if v is not None]
+    if not known:  # headerless/unrecognised table — nothing to map
+        return pd.DataFrame(columns=SCHEMA)
+    min_cells = max(known) + 1
+
     body = table.find("tbody") or table
     rows: list[dict] = []
     for tr in body.find_all("tr"):
         cells = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
-        if len(cells) < max(v for v in idx.values() if v is not None) + 1:
+        if len(cells) < min_cells:
             continue
 
         def cell(key: str) -> str:
