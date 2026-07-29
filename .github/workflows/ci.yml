@@ -21,13 +21,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      # The engine core deliberately depends on pandas + numpy only, so CI
-      # installs just those. If a test starts needing the network or a heavy
-      # optional dep, that is a signal the test is wrong, not the workflow.
+      # The engine core depends on pandas + numpy only. worldmonitor-sdk is
+      # stdlib-only and zero-dependency, and is installed so the archive
+      # tests can drive the REAL SDK client through its injectable
+      # transport rather than a mock of it. No network is used.
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install "pandas>=2.0.0" "numpy>=1.24.0" pytest ruff
+          pip install "pandas>=2.0.0" "numpy>=1.24.0" pytest ruff worldmonitor-sdk
 
       - name: Lint
         run: ruff check engine tests

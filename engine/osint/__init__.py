@@ -5,6 +5,10 @@ Nothing here connects to a broker. `ResearchAgent` produces a payload; what
 consumes that payload is out of scope for this repository by design.
 """
 
+# NOTE: `archive` is deliberately NOT re-exported here. It carries the
+# `python -m engine.osint.archive` CLI, and importing it at package level
+# makes runpy load the module twice and warn on every CLI invocation.
+# Import it directly: `from engine.osint.archive import Corpus`.
 from .gates import (
     DEFAULT_SESSIONS,
     GateConfig,

@@ -86,6 +86,101 @@ The synthetic events in `engine.report` are a **plumbing exercise**. They
 prove the chain runs; they say nothing about whether OSINT trading works.
 That requires archived real alerts with real timestamps.
 
+## Building the event corpus
+
+`engine/osint/archive.py`. Three commands, in order.
+
+### 1. Probe — replace guessing with observing
+
+```bash
+export WORLDMONITOR_API_KEY=wm_...      # not on the command line; shell history
+python -m engine.osint.archive probe
+```
+
+Calls the candidate tools, dumps every key that actually came back, and
+reports which `FieldMap` roles resolved and which didn't:
+
+```
+  FieldMap resolution:
+    id_keys          -> id
+    time_keys        -> published_at
+    origin_keys      -> *** NO CANDIDATE KEY MATCHED ***
+
+  distinct origin types per record:
+    1 origin(s): 18 record(s)
+    5 origin(s): 2 record(s)  <-- would PASS the 5-origin gate
+```
+
+Every role marked `NO CANDIDATE KEY MATCHED` is one where the guess is wrong.
+Read the real key off the `keys present` list and set it explicitly:
+
+```python
+FieldMap(id_keys=("alertId",), time_keys=("publishedAt",), origin_keys=("corroboratedBy",))
+```
+
+The `distinct origin types` histogram is the number to look at hardest. If
+almost nothing reaches 5, the strategy will almost never fire — which is
+itself the answer, and cheaper to learn here than after building execution.
+
+### 2. Fetch — accrue the corpus
+
+```bash
+python -m engine.osint.archive fetch     # safe to re-run; dedupes by event id
+python -m engine.osint.archive stats
+```
+
+**Backfill may not be possible.** No SDK tool takes a date range — they return
+recent state. `[Unverified]` until you run the probe. If there is no backfill,
+the corpus can only be **accrued forward** by running `fetch` on a schedule,
+and 20–50 corroborated events will take real calendar time to collect. That is
+a constraint on when the premise can be tested, not a detail. Put it on cron:
+
+```
+*/30 * * * * cd /path/to/refactored-engine && python -m engine.osint.archive fetch
+```
+
+Raw payloads are stored, never parsed events — so when you correct the
+`FieldMap`, the entire history re-parses under the new mapping.
+
+### 3. Replay against real prices
+
+```python
+from engine.osint.archive import Corpus
+from engine.osint.replay import replay_events
+from engine.osint.schema import AssetClass
+from engine.data import load_ohlcv
+from engine.report import compare
+
+corpus = Corpus()
+events = corpus.events(fields=MY_VERIFIED_FIELDMAP)
+bars = load_ohlcv("BZ=F", start="2024-01-01")     # Brent
+
+result = replay_events(bars, events, "BZ=F", AssetClass.COMMODITY, hold_bars=5)
+print(result.accepted, result.rejection_reasons)
+
+print(compare(bars["Close"], result.positions, lag=0).to_table())   # lag=0: replay already delays entry
+```
+
+### The provenance check that decides whether any of this is honest
+
+`stats` reports which key each timestamp came from:
+
+```
+  timestamp keys:    {'published_at': 41, 'occurred_at': 3}
+```
+
+If that key is when the event **happened** rather than when it was
+**published**, replay is indistinguishable from look-ahead and the backtest
+will look excellent and mean nothing. The defence:
+
+```python
+corpus.events(use_capture_time=True)   # use when WE saw it, not when it happened
+```
+
+`captured_at` is stamped locally on every record and is a lower bound on when
+the alert was knowable. It only ever moves entries **later**, never earlier —
+verified in `tests/test_archive.py`.
+
 ## Live polling sketch
 
 ```python
