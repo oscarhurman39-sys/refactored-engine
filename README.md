@@ -38,7 +38,51 @@ This project implements six trading bot archetypes to investigate why market pri
 
 ## Architecture
 
-### Core Modules
+### `engine/` — the tested core (start here)
+
+`engine/` is the canonical, test-covered implementation. 133 tests, no network,
+no API keys, runs in under a second.
+
+| Module | Purpose |
+|---|---|
+| `engine/harness.py` | Vectorised backtest core: positions in, equity out |
+| `engine/metrics.py` | Metrics + **Deflated Sharpe** (multiple-testing correction) |
+| `engine/data.py` | Deterministic synthetic fixtures + cached yfinance loader |
+| `engine/report.py` | Strategy vs buy-and-hold with an honest verdict line |
+| `engine/osint/` | Bot 7: the OSINT event archetype — see [docs/OSINT.md](docs/OSINT.md) |
+
+```bash
+pip install -r requirements.txt
+python -m pytest          # 133 tests
+python -m engine.report    # offline end-to-end demo
+```
+
+**The sanity invariant.** `tests/test_harness.py` asserts that a constant
+always-long position reproduces buy-and-hold net of exactly one entry cost. If
+that test ever fails, the plumbing is wrong and no strategy result from this
+repo means anything. It is the first test in the file for that reason.
+
+Three defects in the legacy `backtest_harness.py` are what `engine/harness.py`
+exists to not have, each now covered by a regression test:
+
+1. **P&L was double-counted** on any bar where the position changed — the trade
+   block credited the old position's move, then the mark-to-market block
+   credited the new position's move over the same bar.
+2. **Costs were O(n²)** — recomputed over the entire price history inside the
+   per-bar loop.
+3. **`win_rate` was structurally always 0** — trades never recorded a P&L, so
+   the `t.get('pnl', 0) > 0` check could never be true.
+
+### Legacy scripts
+
+The top-level scripts (`backtest_harness.py`, `backtest_engine.py`,
+`full_backtest.py`, `master_backtest.py`, `bot_strategies.py`, …) predate
+`engine/` and are four overlapping implementations of the same idea with no
+test coverage. They are left in place so existing work isn't broken, but
+**new work should go in `engine/`**, and results from the legacy scripts should
+be re-run through `engine/harness.py` before being believed.
+
+### Core Modules (legacy)
 
 - **`bot_strategies.py`**: Implements 6 trading bots
   - Base `BotStrategy` class
