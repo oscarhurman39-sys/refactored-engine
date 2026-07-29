@@ -332,10 +332,10 @@ class Bot6_MLSignal(BotStrategy):
         WARNING: Do NOT use this for real trading!
         """
         if self.model is None:
-            # Fallback: random signals (honest about the model)
-            return pd.Series(np.random.choice([0, 1], len(data)), index=data.index)
+            # Untrained research models must fail closed, never trade randomly.
+            return pd.Series(0, index=data.index, dtype=float)
         
-        features_df = self._engine_features(data)
+        features_df = self._engineer_features(data)
         
         if features_df.empty:
             return pd.Series(0, index=data.index)

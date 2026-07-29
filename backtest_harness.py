@@ -144,66 +144,38 @@ class BacktestHarness:
         Returns:
             Dictionary with backtest results
         """
-        # Anti-look-ahead defense: lag signal by 1 bar
-        if lag_signal:
-            signals = signals.shift(1)
-        
-        signals = signals.fillna(0)
-        prices = data['Close'].copy()
-        volumes = data['Volume'].copy()
-        
-        # Initialize portfolio
-        capital = self.initial_capital
-        position = 0
+        prices = data['Close'].astype(float).copy()
+        target = signals.reindex(prices.index).astype(float).fillna(0.0)
+        target = target.clip(-1.0, 1.0) * position_size_pct
+
+        # A close-derived target becomes the held position on the following bar.
+        positions = target.shift(1).fillna(0.0) if lag_signal else target
+        asset_returns = prices.pct_change().fillna(0.0)
+        turnover = positions.diff().abs()
+        turnover.iloc[0] = abs(positions.iloc[0])
+        trading_costs = turnover * (self.commission + self.slippage_bps)
+        net_returns = positions * asset_returns - trading_costs
+        equity_curve = self.initial_capital * (1.0 + net_returns).cumprod()
+
         trades = []
-        portfolio_values = []
-        equity_curve = pd.Series(dtype=float)
-        
-        for date in prices.index:
-            idx = prices.index.get_loc(date)
-            
-            if idx == 0:
-                portfolio_values.append(capital)
-                equity_curve[date] = capital
+        open_trade = None
+        previous = 0.0
+        for date, position in positions.items():
+            price = float(prices.loc[date])
+            if position == previous:
                 continue
-            
-            signal = signals.loc[date]
-            price = prices.loc[date]
-            prev_price = prices.iloc[idx-1]
-            
-            # Transaction costs
-            costs = self.calculate_transaction_costs(prices.iloc[:idx+1], 
-                                                     signals.iloc[:idx+1], 
-                                                     capital * position_size_pct)
-            cost_bps = costs.iloc[-1]
-            
-            # Trade logic: act on signal change
-            if signal != position:
-                # Close old position
-                if position != 0:
-                    pnl = capital * position * (price / prev_price - 1)
-                    capital += pnl
-                    capital *= (1 - cost_bps)  # Pay commission
-                    trades.append({'date': date, 'type': 'exit', 'price': price})
-                
-                # Open new position
-                if signal != 0:
-                    position = signal
-                    trades.append({'date': date, 'type': 'entry', 'price': price})
-                else:
-                    position = 0
-            
-            # Mark-to-market
-            if position != 0:
-                pnl = capital * position * (price / prev_price - 1)
-                capital += pnl
-            
-            portfolio_values.append(capital)
-            equity_curve[date] = capital
+            if previous != 0.0 and open_trade is not None:
+                pnl = previous * (price / open_trade['price'] - 1.0)
+                trades.append({'date': date, 'type': 'exit', 'price': price, 'pnl': pnl})
+                open_trade = None
+            if position != 0.0:
+                open_trade = {'date': date, 'type': 'entry', 'price': price, 'position': position}
+                trades.append(dict(open_trade))
+            previous = position
         
         # Compute metrics
         equity_curve.index = prices.index
-        returns = equity_curve.pct_change().dropna()
+        returns = net_returns.iloc[1:]
         
         metrics = self._compute_metrics(equity_curve, returns, trades)
         
@@ -211,7 +183,7 @@ class BacktestHarness:
             'equity_curve': equity_curve,
             'returns': returns,
             'trades': trades,
-            'final_value': capital,
+            'final_value': float(equity_curve.iloc[-1]),
             'metrics': metrics
         }
     
@@ -266,11 +238,9 @@ class BacktestHarness:
         prices = data['Close']
         
         # Simple buy and hold
-        returns = prices.pct_change().dropna()
-        equity_curve = (1 + returns).cumprod() * self.initial_capital
-        
-        equity_curve_series = pd.Series(equity_curve.values, index=prices.index)
-        metrics = self._compute_metrics(equity_curve_series, returns, [])
+        returns = prices.pct_change().fillna(0.0)
+        equity_curve_series = (1 + returns).cumprod() * self.initial_capital
+        metrics = self._compute_metrics(equity_curve_series, returns.iloc[1:], [])
         
         return {
             'equity_curve': equity_curve_series,

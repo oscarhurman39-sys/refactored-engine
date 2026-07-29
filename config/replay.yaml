@@ -1,0 +1,15 @@
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: REPLAY
+research:
+  enabled: false
+execution:
+  adapter: SIMULATOR
+  random_seed: 7
+  # Set these from reviewed broker history; zero means no invented financing cost.
+  overnight_financing_per_lot: 0
+  financing_rollover_hour_utc: 22
+  triple_financing_weekday: 2
+database:
+  url: sqlite:///data/replay.db

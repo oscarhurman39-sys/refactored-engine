@@ -1,0 +1,71 @@
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: RESEARCH
+research:
+  enabled: true
+  failure_policy: BLOCK_WHEN_EXPIRED
+  maximum_age_minutes: 720
+  evidence_directory: data/research-evidence
+  collection_interval_seconds: 60
+  maximum_attempts: 3
+  initial_retry_seconds: 1
+  maximum_backoff_minutes: 240
+  warning_policy_version: worldmonitor-cautious-v1
+  tools:
+    - name: get_market_data
+      category: MARKET
+      arguments: {}
+      required: true
+      poll_minutes: 30
+      ttl_minutes: 60
+      maximum_age_minutes: 60
+    - name: get_economic_data
+      category: ECONOMIC
+      arguments: {}
+      required: true
+      poll_minutes: 360
+      ttl_minutes: 720
+      maximum_age_minutes: 720
+    - name: get_energy_intelligence
+      category: ENERGY
+      arguments: {}
+      required: true
+      poll_minutes: 120
+      ttl_minutes: 180
+      maximum_age_minutes: 180
+    - name: get_conflict_events
+      category: CONFLICT
+      arguments: {}
+      required: true
+      poll_minutes: 60
+      ttl_minutes: 120
+      maximum_age_minutes: 120
+    - name: get_country_risk
+      category: COUNTRY_RISK
+      arguments: {}
+      required: true
+      poll_minutes: 360
+      ttl_minutes: 720
+      maximum_age_minutes: 720
+    - name: get_sanctions_data
+      category: SANCTIONS
+      arguments: {}
+      required: true
+      poll_minutes: 360
+      ttl_minutes: 720
+      maximum_age_minutes: 720
+    - name: get_news_intelligence
+      category: NEWS
+      arguments: {}
+      required: true
+      poll_minutes: 30
+      ttl_minutes: 60
+      maximum_age_minutes: 60
+  # Intentionally empty until real provider payload paths and thresholds have
+  # been captured, reviewed, and added as deterministic rules.
+  rules: []
+execution:
+  adapter: SIMULATOR
+database:
+  url: sqlite:///data/research.db

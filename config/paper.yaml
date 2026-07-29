@@ -1,0 +1,34 @@
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: PAPER
+clock:
+  risk_timezone: Europe/Prague
+  reset_hour: 0
+data:
+  provider: HTTP
+  poll_seconds: 15
+instrument:
+  canonical_symbol: XAUUSD
+  broker_symbol: XAUUSD
+strategy:
+  strategy_id: cautious_gold_v1
+risk:
+  risk_per_trade_pct: 0.20
+  maximum_open_risk_pct: 0.40
+  maximum_trades_per_risk_day: 2
+  maximum_consecutive_losses: 2
+  internal_daily_loss_limit_pct: 1.00
+  internal_total_drawdown_limit_pct: 4.00
+research:
+  enabled: false
+execution:
+  adapter: SIMULATOR
+  # Replace zero only with reviewed broker financing history.
+  overnight_financing_per_lot: 0
+  financing_rollover_hour_utc: 22
+  triple_financing_weekday: 2
+database:
+  url: sqlite:///data/paper.db
+broker:
+  require_demo: true

@@ -1,0 +1,21 @@
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: PAPER
+data:
+  provider: MT5
+  process_lock_path: data/mt5-demo-runtime.lock
+instrument:
+  canonical_symbol: XAUUSD
+  broker_symbol: XAUUSD
+execution:
+  adapter: MT5
+broker:
+  require_demo: true
+  # Observation and reconciliation remain available, but orders are locked.
+  # To use demo-run, copy this profile outside source control, add the exact
+  # demo account ID, set demo_submission_enabled: true, and separately set
+  # REFACTORED_ENGINE_ENABLE_MT5_DEMO=I_ACCEPT_DEMO_ORDERS in the environment.
+  demo_submission_enabled: false
+database:
+  url: sqlite:///data/demo.db

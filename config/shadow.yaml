@@ -1,0 +1,27 @@
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: PAPER
+clock:
+  risk_timezone: Europe/Prague
+  reset_hour: 0
+data:
+  provider: MT5
+  poll_seconds: 15
+  maximum_tick_age_seconds: 120
+  maximum_clock_drift_seconds: 10
+  reconnect_attempts: 3
+  maximum_backoff_seconds: 30
+  process_lock_path: data/shadow-runtime.lock
+instrument:
+  canonical_symbol: XAUUSD
+  broker_symbol: XAUUSD
+research:
+  enabled: false
+execution:
+  adapter: SIMULATOR
+  simulated_starting_balance: 100000
+broker:
+  require_demo: true
+database:
+  url: sqlite:///data/shadow.db

@@ -1,0 +1,17 @@
+# Deliberately incomplete. Copying this file cannot enable real trading.
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: LIVE
+instrument:
+  canonical_symbol: XAUUSD
+  broker_symbol: REPLACE_WITH_BROKER_SYMBOL
+execution:
+  adapter: MT5
+broker:
+  require_demo: false
+  expected_account_id: null
+live_lock:
+  manifest_path: null
+database:
+  url: sqlite:///data/live.db

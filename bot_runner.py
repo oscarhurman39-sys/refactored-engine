@@ -10,17 +10,29 @@ from datetime import datetime
 
 from bot_strategies import get_bot
 from backtest_harness import BacktestHarness
+from evidence_store import EvidenceStore
+from research_gate import ResearchRiskGate
 
 
 class BotRunner:
     """Run all bots, manage results, and generate reports."""
     
-    def __init__(self, ticker: str = 'SPY', lookback_years: int = 10):
+    def __init__(self, ticker: str = 'SPY', lookback_years: int = 10,
+                 research_store_path: str = None):
         self.ticker = ticker
         self.harness = BacktestHarness(lookback_years=lookback_years)
         self.data = None
         self.results = {}  # {bot_id: result_dict}
         self.benchmark = None
+        self.research_store = EvidenceStore(research_store_path) if research_store_path else None
+        self.research_gate = ResearchRiskGate()
+
+    def _apply_research(self, signals: pd.Series) -> pd.Series:
+        """Apply stored point-in-time research without allowing it to create exposure."""
+        if self.research_store is None:
+            return signals
+        research = self.research_store.load(self.ticker)
+        return self.research_gate.apply(signals, research, self.ticker)
     
     def load_data(self):
         """Load historical data."""
@@ -36,7 +48,7 @@ class BotRunner:
         # Bot 1: Trend Following
         print("\n[Bot 1] Running Trend Following...")
         bot1 = get_bot(1, fast_sma=50, slow_sma=200)
-        signals1 = bot1.generate_signals(self.data)
+        signals1 = self._apply_research(bot1.generate_signals(self.data))
         result1 = self.harness.run_backtest(self.data, signals1)
         self.results[1] = result1
         print(f"  Final value: ${result1['final_value']:,.0f}")
@@ -44,7 +56,7 @@ class BotRunner:
         # Bot 2: Mean Reversion
         print("\n[Bot 2] Running Mean Reversion...")
         bot2 = get_bot(2, rsi_period=14)
-        signals2 = bot2.generate_signals(self.data)
+        signals2 = self._apply_research(bot2.generate_signals(self.data))
         result2 = self.harness.run_backtest(self.data, signals2)
         self.results[2] = result2
         print(f"  Final value: ${result2['final_value']:,.0f}")
@@ -52,7 +64,7 @@ class BotRunner:
         # Bot 3: Breakout
         print("\n[Bot 3] Running Breakout...")
         bot3 = get_bot(3, lookback_period=20)
-        signals3 = bot3.generate_signals(self.data)
+        signals3 = self._apply_research(bot3.generate_signals(self.data))
         result3 = self.harness.run_backtest(self.data, signals3)
         self.results[3] = result3
         print(f"  Final value: ${result3['final_value']:,.0f}")
@@ -60,7 +72,7 @@ class BotRunner:
         # Bot 5: Volatility Targeting
         print("\n[Bot 5] Running Volatility Targeting...")
         bot5 = get_bot(5, vol_window=20, vol_target=0.15)
-        signals5 = bot5.generate_signals(self.data)
+        signals5 = self._apply_research(bot5.generate_signals(self.data))
         result5 = self.harness.run_backtest(self.data, signals5)
         self.results[5] = result5
         print(f"  Final value: ${result5['final_value']:,.0f}")
@@ -68,7 +80,7 @@ class BotRunner:
         # Bot 6: ML Signal (demonstrate overfitting)
         print("\n[Bot 6] Running ML Signal (WARNING: overfitting demo)...")
         bot6 = get_bot(6)
-        signals6 = bot6.generate_signals(self.data)
+        signals6 = self._apply_research(bot6.generate_signals(self.data))
         result6 = self.harness.run_backtest(self.data, signals6)
         self.results[6] = result6
         print(f"  Final value: ${result6['final_value']:,.0f}")
@@ -91,7 +103,7 @@ class BotRunner:
         for param_value in test_range:
             kwargs = {param_name: param_value}
             bot = get_bot(bot_id, **kwargs)
-            signals = bot.generate_signals(self.data)
+            signals = self._apply_research(bot.generate_signals(self.data))
             result = self.harness.run_backtest(self.data, signals)
             results.append({
                 'param_value': param_value,

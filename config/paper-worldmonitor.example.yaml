@@ -1,0 +1,95 @@
+# PAPER example with World Monitor freshness gating. No API key belongs here.
+# This cadence is roughly 144 tool calls/day and therefore requires a suitable
+# World Monitor tier. Adjust cadence only after reviewing provider quotas and
+# the risk consequences of older information.
+application:
+  name: Refactored Engine
+  version: 0.1.0
+mode: PAPER
+data:
+  provider: HTTP
+  poll_seconds: 15
+instrument:
+  canonical_symbol: XAUUSD
+  broker_symbol: XAUUSD
+strategy:
+  strategy_id: cautious_gold_v1
+risk:
+  risk_per_trade_pct: 0.20
+  maximum_open_risk_pct: 0.40
+  maximum_trades_per_risk_day: 2
+  maximum_consecutive_losses: 2
+  internal_daily_loss_limit_pct: 1.00
+  internal_total_drawdown_limit_pct: 4.00
+research:
+  enabled: true
+  failure_policy: BLOCK_WHEN_EXPIRED
+  maximum_age_minutes: 720
+  evidence_directory: data/paper-worldmonitor-evidence
+  collection_interval_seconds: 60
+  maximum_attempts: 3
+  initial_retry_seconds: 1
+  maximum_backoff_minutes: 240
+  warning_policy_version: worldmonitor-cautious-v1
+  tools:
+    - name: get_market_data
+      category: MARKET
+      arguments: {}
+      required: true
+      poll_minutes: 30
+      ttl_minutes: 60
+      maximum_age_minutes: 60
+    - name: get_news_intelligence
+      category: NEWS
+      arguments: {}
+      required: true
+      poll_minutes: 30
+      ttl_minutes: 60
+      maximum_age_minutes: 60
+    - name: get_conflict_events
+      category: CONFLICT
+      arguments: {}
+      required: true
+      poll_minutes: 60
+      ttl_minutes: 120
+      maximum_age_minutes: 120
+    - name: get_energy_intelligence
+      category: ENERGY
+      arguments: {}
+      required: true
+      poll_minutes: 120
+      ttl_minutes: 180
+      maximum_age_minutes: 180
+    - name: get_economic_data
+      category: ECONOMIC
+      arguments: {}
+      required: true
+      poll_minutes: 360
+      ttl_minutes: 720
+      maximum_age_minutes: 720
+    - name: get_country_risk
+      category: COUNTRY_RISK
+      arguments: {}
+      required: true
+      poll_minutes: 360
+      ttl_minutes: 720
+      maximum_age_minutes: 720
+    - name: get_sanctions_data
+      category: SANCTIONS
+      arguments: {}
+      required: true
+      poll_minutes: 360
+      ttl_minutes: 720
+      maximum_age_minutes: 720
+  rules: []
+execution:
+  adapter: SIMULATOR
+  simulated_starting_balance: 100000
+  # Replace zero only with reviewed broker financing history.
+  overnight_financing_per_lot: 0
+  financing_rollover_hour_utc: 22
+  triple_financing_weekday: 2
+broker:
+  require_demo: true
+database:
+  url: sqlite:///data/paper-worldmonitor.db
