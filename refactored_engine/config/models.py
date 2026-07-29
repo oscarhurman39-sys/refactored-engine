@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -123,6 +126,26 @@ class ResearchRuleConfig(StrictModel):
     reason_codes: list[str] = Field(min_length=1)
 
 
+class ResearchPolicyApprovalConfig(StrictModel):
+    """A manually reviewed binding between the discovered tool catalog and the
+    deterministic warning rules. Produced by a human after review; never
+    generated or refreshed automatically."""
+
+    approved_catalog_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    approved_rules_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reviewed_by: str = Field(min_length=1)
+    reviewed_at_utc: datetime
+    expires_at_utc: datetime
+
+    @model_validator(mode="after")
+    def review_window_is_coherent(self) -> "ResearchPolicyApprovalConfig":
+        if self.reviewed_at_utc.tzinfo is None or self.expires_at_utc.tzinfo is None:
+            raise ValueError("policy approval timestamps must include a timezone")
+        if self.expires_at_utc <= self.reviewed_at_utc:
+            raise ValueError("policy approval must expire after its review time")
+        return self
+
+
 class ResearchConfig(StrictModel):
     enabled: bool = False
     failure_policy: Literal["BLOCK_WHEN_EXPIRED", "UNCHANGED_WHEN_UNAVAILABLE"] = "BLOCK_WHEN_EXPIRED"
@@ -135,6 +158,20 @@ class ResearchConfig(StrictModel):
     warning_policy_version: str = "worldmonitor-cautious-v1"
     tools: list[ResearchToolConfig] = Field(default_factory=list)
     rules: list[ResearchRuleConfig] = Field(default_factory=list)
+    approval: ResearchPolicyApprovalConfig | None = None
+
+    def rules_hash(self) -> str:
+        """Deterministic digest of everything the reviewed policy covers: the
+        warning rules, the collection plan, and the policy version. Any edit
+        to these invalidates an existing approval."""
+        material = {
+            "warning_policy_version": self.warning_policy_version,
+            "rules": [item.model_dump(mode="json") for item in self.rules],
+            "tools": [item.model_dump(mode="json") for item in self.tools],
+        }
+        return hashlib.sha256(
+            json.dumps(material, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
 
     @model_validator(mode="after")
     def collection_plan_is_unambiguous(self) -> "ResearchConfig":
@@ -221,6 +258,17 @@ class AppConfig(StrictModel):
                 "MT5 demo submission requires PAPER mode, the MT5 adapter, "
                 "demo-account enforcement, and an expected account ID"
             )
+        if self.broker.demo_submission_enabled and self.research.enabled:
+            if self.research.approval is None:
+                raise ValueError(
+                    "MT5 demo submission with World Monitor research requires a "
+                    "manually reviewed policy approval; fresh data alone is not approval"
+                )
+            if self.research.approval.approved_rules_hash != self.research.rules_hash():
+                raise ValueError(
+                    "World Monitor policy approval does not match the configured "
+                    "deterministic rules; re-review and update the approval"
+                )
         if self.research.enabled:
             planned_tools = {item.name for item in self.research.tools}
             if self.mode in {Mode.PAPER, Mode.LIVE}:

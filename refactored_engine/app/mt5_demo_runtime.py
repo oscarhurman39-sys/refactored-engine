@@ -19,6 +19,7 @@ from refactored_engine.domain.models import (
 )
 from refactored_engine.execution.base import ExecutionAdapter
 from refactored_engine.persistence.database import Database
+from refactored_engine.research.approval import PolicyApprovalVerifier
 from refactored_engine.research.repository import ResearchRepository, ResearchSnapshot
 from refactored_engine.risk.controller import RiskContext, RiskController
 from refactored_engine.risk.daily_limits import DailyRiskLedger
@@ -62,6 +63,7 @@ class MT5DemoRuntime:
         self.execution = execution
         self.strategy = strategy or CautiousGoldStrategy(config.strategy)
         self.research_repository = research_repository or ResearchRepository(database)
+        self.policy_approval = PolicyApprovalVerifier(config.research, database)
         self._now = now or (lambda: datetime.now(timezone.utc))
         self.risk = RiskController(config.risk, config.clock)
         self.ledger = DailyRiskLedger(
@@ -130,6 +132,11 @@ class MT5DemoRuntime:
                 "required_tools_fresh", False
             ):
                 raise RuntimeError("Required World Monitor evidence is unavailable or old")
+            if not research.get("policy_approved", True):
+                raise RuntimeError(
+                    "World Monitor policy approval is missing, expired, or does not "
+                    "bind the discovered tool catalog"
+                )
             if self.emergency.state().active:
                 raise RuntimeError("Emergency stop is active")
             self.state.update({
@@ -282,6 +289,8 @@ class MT5DemoRuntime:
                 "required_tools_fresh", False
             ):
                 blocking_reasons.append("RESEARCH_UNAVAILABLE_OR_OLD")
+            if not research.get("policy_approved", True):
+                blocking_reasons.append("RESEARCH_POLICY_UNAPPROVED")
             if any(item.owned_by_system for item in positions):
                 blocking_reasons.append("POSITION_ALREADY_OPEN")
             if day_state.trades >= self.config.risk.maximum_trades_per_risk_day:
@@ -850,9 +859,19 @@ class MT5DemoRuntime:
                 not self.emergency.state().active,
                 not paused.get("paused", False),
                 research.get("required_tools_fresh", True),
+                research.get("policy_approved", True),
                 not blocking_reasons,
             )),
         }
+
+    def _policy_gate(self, as_of: datetime) -> tuple[bool, dict[str, object] | None]:
+        """Fail-closed reviewed-policy binding. Only relevant when research can
+        influence demo submissions; without an approved, unexpired policy that
+        matches the discovered catalog, research never counts as usable."""
+        if not (self.config.research.enabled and self.config.broker.demo_submission_enabled):
+            return True, None
+        verdict = self.policy_approval.verify(as_of)
+        return verdict.approved, verdict.as_payload()
 
     def _research_inputs(
         self,
@@ -864,11 +883,27 @@ class MT5DemoRuntime:
             return warnings or [], evidence or [], True, {"enabled": False}
         try:
             snapshot = self.research_repository.snapshot(as_of, self.config.research)
+            status = self._research_status(snapshot)
+            approved, payload = self._policy_gate(as_of)
+            status["policy_approved"] = approved
+            if payload is not None:
+                status["policy_approval"] = payload
+            if not approved:
+                self.database.append(
+                    "research_policy_blocked",
+                    f"mt5-research-policy-{uuid4().hex}",
+                    {
+                        "at_utc": as_of.isoformat(),
+                        "message": "Research policy approval failed; demo entries blocked",
+                        "policy_approval": payload,
+                    },
+                    as_of,
+                )
             return (
                 snapshot.warnings,
                 snapshot.evidence,
-                snapshot.required_tools_fresh,
-                self._research_status(snapshot),
+                snapshot.required_tools_fresh and approved,
+                status,
             )
         except Exception as error:
             self.database.append(
@@ -996,9 +1031,14 @@ class MT5DemoRuntime:
         if not self.config.research.enabled:
             return {"enabled": False, "required_tools_fresh": True}
         try:
-            return self._research_status(
+            status = self._research_status(
                 self.research_repository.snapshot(as_of, self.config.research)
             )
+            approved, payload = self._policy_gate(as_of)
+            status["policy_approved"] = approved
+            if payload is not None:
+                status["policy_approval"] = payload
+            return status
         except Exception as error:
             return {
                 "enabled": True,

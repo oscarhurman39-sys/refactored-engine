@@ -421,3 +421,64 @@ def paper_event():
         is_stale=False,
     )
     return bar, market
+
+
+def test_scheduler_records_catalog_hash_and_approved_policy_verdict(tmp_path):
+    from datetime import timedelta
+
+    from refactored_engine.config.models import ResearchPolicyApprovalConfig
+
+    clock = MutableClock()
+    client = FakeWorldMonitor(clock)
+    database = make_database(tmp_path)
+    boundary = WorldMonitorBoundary(client, tmp_path / "evidence", now=clock, sleep=lambda _: None)
+    boundary.discover_tools()
+    discovered_hash = boundary.catalog_hash
+    assert discovered_hash
+
+    base = research_config()
+    approved = base.model_copy(update={"approval": ResearchPolicyApprovalConfig(
+        approved_catalog_hash=discovered_hash,
+        approved_rules_hash=base.rules_hash(),
+        reviewed_by="oscar",
+        reviewed_at_utc=NOW - timedelta(days=1),
+        expires_at_utc=NOW + timedelta(days=30),
+    )})
+    scheduler = WorldMonitorScheduler(
+        boundary, database, approved, now=clock, sleep=lambda _: None,
+    )
+
+    result = scheduler.run_once()
+
+    state = database.get_state(WorldMonitorScheduler.STATE_KEY)
+    assert state["last_catalog_hash"] == discovered_hash
+    assert result["policy_approval"]["approved"] is True
+    assert result["policy_approval"]["reasons"] == []
+
+
+def test_scheduler_reports_catalog_drift_against_the_approved_policy(tmp_path):
+    from datetime import timedelta
+
+    from refactored_engine.config.models import ResearchPolicyApprovalConfig
+
+    clock = MutableClock()
+    client = FakeWorldMonitor(clock)
+    database = make_database(tmp_path)
+    boundary = WorldMonitorBoundary(client, tmp_path / "evidence", now=clock, sleep=lambda _: None)
+
+    base = research_config()
+    approved = base.model_copy(update={"approval": ResearchPolicyApprovalConfig(
+        approved_catalog_hash="d" * 64,
+        approved_rules_hash=base.rules_hash(),
+        reviewed_by="oscar",
+        reviewed_at_utc=NOW - timedelta(days=1),
+        expires_at_utc=NOW + timedelta(days=30),
+    )})
+    scheduler = WorldMonitorScheduler(
+        boundary, database, approved, now=clock, sleep=lambda _: None,
+    )
+
+    result = scheduler.run_once()
+
+    assert result["policy_approval"]["approved"] is False
+    assert "CATALOG_HASH_MISMATCH" in result["policy_approval"]["reasons"]

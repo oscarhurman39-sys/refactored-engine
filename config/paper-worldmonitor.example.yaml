@@ -82,6 +82,17 @@ research:
       ttl_minutes: 720
       maximum_age_minutes: 720
   rules: []
+  # Required before broker.demo_submission_enabled may be true with research on.
+  # Run `refactored-engine discover-research`, review the saved catalog and the
+  # deterministic rules above, then paste the printed hashes here. Any later
+  # edit to tools/rules/warning_policy_version invalidates this approval, and
+  # it expires on the date below. Never fill this in without an actual review.
+  # approval:
+  #   approved_catalog_hash: <64-hex catalog_hash from discover-research>
+  #   approved_rules_hash: <64-hex rules_hash from discover-research>
+  #   reviewed_by: <your name>
+  #   reviewed_at_utc: 2026-01-01T00:00:00Z
+  #   expires_at_utc: 2026-02-01T00:00:00Z
 execution:
   adapter: SIMULATOR
   simulated_starting_balance: 100000
