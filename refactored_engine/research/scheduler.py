@@ -11,13 +11,14 @@ from typing import Any
 from refactored_engine.config.models import ResearchConfig, ResearchToolConfig
 from refactored_engine.domain.models import ResearchCollectionEvent
 from refactored_engine.persistence.database import Database
+from .approval import SCHEDULER_STATE_KEY, PolicyApprovalVerifier
 from .policy import DeterministicWarningPolicy
 from .repository import ResearchRepository, ResearchSnapshot
 from .worldmonitor import WorldMonitorBoundary, WorldMonitorCollectionError
 
 
 class WorldMonitorScheduler:
-    STATE_KEY = "worldmonitor_scheduler"
+    STATE_KEY = SCHEDULER_STATE_KEY
 
     def __init__(
         self,
@@ -71,6 +72,8 @@ class WorldMonitorScheduler:
             )
             return result
         catalog_hash = self.boundary.catalog_hash or self._hash([])
+        self.state["last_catalog_hash"] = catalog_hash
+        self.state["last_catalog_discovered_at_utc"] = started.isoformat()
         self.database.append(
             "research_tool_catalog",
             f"worldmonitor-catalog-{catalog_hash}",
@@ -163,6 +166,10 @@ class WorldMonitorScheduler:
             "active_multiplier": snapshot.active_multiplier,
             "tool_status": snapshot.tool_status,
         }
+        if self.config.approval is not None:
+            result["policy_approval"] = (
+                PolicyApprovalVerifier(self.config, self.database).verify(ended).as_payload()
+            )
         self.database.append(
             "research_scheduler_run",
             f"worldmonitor-run-{self._hash(result)[:32]}",

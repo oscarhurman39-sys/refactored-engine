@@ -499,6 +499,7 @@ def main(argv: list[str] | None = None) -> int:
             payload = {
                 "provider": "worldmonitor",
                 "catalog_hash": catalog_hash,
+                "rules_hash": config.research.rules_hash(),
                 "discovered_at_utc": discovered_at.isoformat(),
                 "tools": [item.model_dump(mode="json") for item in definitions],
             }
@@ -514,6 +515,11 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Discovered {len(definitions)} World Monitor tools. "
                 f"Schema report saved to {output}"
+            )
+            print(
+                "Review the catalog, then copy catalog_hash and rules_hash into "
+                "research.approval to authorise demo submissions. "
+                f"catalog_hash={catalog_hash} rules_hash={payload['rules_hash']}"
             )
             return 0
         if args.command == "collect-research":
