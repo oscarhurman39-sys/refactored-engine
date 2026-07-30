@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from refactored_engine.app.lifecycle import SafetyPipeline
 from refactored_engine.config.models import AppConfig
-from refactored_engine.data.historical import aggregate_completed
+from refactored_engine.data.historical import IncrementalAggregator
 from refactored_engine.domain.enums import DecisionStatus, Side
 from refactored_engine.domain.models import AccountSnapshot, InstrumentSpec, MarketObservation
 from refactored_engine.execution.simulator import SimulatorExecutionAdapter
@@ -105,6 +105,7 @@ class HistoricalReplayEngine:
         half_spread = spread_points * self.spec.tick_size / Decimal("2")
         exit_slippage = self.config.execution.slippage_points * self.spec.tick_size
         pending_proposal = None
+        four_hour = IncrementalAggregator(4)
 
         for index, bar in enumerate(hourly):
             traded_this_bar = False
@@ -316,7 +317,7 @@ class HistoricalReplayEngine:
             ):
                 visible_end = index + 1 - information_delay_bars
                 seen = hourly[:max(visible_end, 0)]
-                h4 = aggregate_completed(seen, 4)
+                h4 = four_hour.extend(seen)
                 if seen:
                     pending_proposal = self.strategy.propose(seen, h4, market)
                     if pending_proposal is not None:
