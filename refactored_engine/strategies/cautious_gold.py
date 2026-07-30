@@ -29,6 +29,20 @@ class CautiousGoldStrategy:
     def __init__(self, config: StrategyConfig) -> None:
         self.config = config
 
+    @property
+    def required_hourly_bars(self) -> int:
+        """Hourly bars of pure warmup before a proposal can be trusted.
+
+        The four-hour trend filter dominates: it needs `trend_ema_period`
+        completed four-hour bars, each aggregated from four hourly bars. A
+        replay needs this many bars plus at least one more to act on.
+        """
+        return max(
+            self.config.trend_ema_period * 4,
+            self.config.breakout_period + 1,
+            self.config.atr_period + 1,
+        )
+
     def propose(self, hourly: list[Bar], four_hourly: list[Bar],
                 market: MarketObservation) -> TradeProposal | None:
         minimum_hourly = max(self.config.breakout_period + 1, self.config.atr_period + 1)

@@ -16,7 +16,8 @@ from refactored_engine.risk.controller import RiskContext, RiskController
 from refactored_engine.risk.daily_limits import DailyRiskLedger
 from refactored_engine.risk.emergency_stop import EmergencyStop
 from refactored_engine.research.repository import ResearchRepository
-from refactored_engine.strategies.cautious_gold import Bar, CautiousGoldStrategy
+from refactored_engine.strategies.base import StrategyFactory, default_strategy_factory
+from refactored_engine.strategies.cautious_gold import Bar
 from .metrics import calculate_metrics
 from .manifest import current_git_commit, hash_bars, hash_config, sha256_json
 
@@ -40,10 +41,16 @@ class OpenPosition:
 class HistoricalReplayEngine:
     """Chronological, deterministic XAUUSD replay through the production safety path."""
 
-    def __init__(self, config: AppConfig, database: Database) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        database: Database,
+        *,
+        strategy_factory: StrategyFactory | None = None,
+    ) -> None:
         self.config = config
         self.database = database
-        self.strategy = CautiousGoldStrategy(config.strategy)
+        self.strategy = (strategy_factory or default_strategy_factory)(config)
         self.risk = RiskController(config.risk, config.clock)
         self.simulator = SimulatorExecutionAdapter(
             slippage_points=config.execution.slippage_points,
@@ -74,8 +81,12 @@ class HistoricalReplayEngine:
             information_delay_bars: int = 0) -> dict[str, object]:
         if information_delay_bars < 0:
             raise ValueError("information_delay_bars cannot be negative")
-        if len(hourly) < self.config.strategy.trend_ema_period * 4 + 1:
-            raise ValueError("Replay needs enough hourly bars to warm the four-hour trend filter")
+        minimum_bars = self.strategy.required_hourly_bars + 1
+        if len(hourly) < minimum_bars:
+            raise ValueError(
+                f"Replay needs at least {minimum_bars} hourly bars to warm "
+                f"{self.strategy.strategy_id} and act on one; received {len(hourly)}"
+            )
         balance = starting_balance
         position: OpenPosition | None = None
         trades: list[dict[str, object]] = []
@@ -338,6 +349,10 @@ class HistoricalReplayEngine:
             total_bars=evaluation_bars, position_bars=position_bars, turnover=turnover,
             benchmark_start=next((item.close for item in hourly if trading_start_at is None or item.completed_at_utc >= trading_start_at), hourly[0].close),
             benchmark_end=hourly[-1].close,
+            benchmark_closes=[
+                (item.completed_at_utc, item.close) for item in hourly
+                if trading_start_at is None or item.completed_at_utc >= trading_start_at
+            ],
             cost_breakdown={
                 "spread": total_spread_cost,
                 "commission": total_commission,

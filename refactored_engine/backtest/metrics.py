@@ -6,12 +6,59 @@ from math import sqrt
 import pandas as pd
 
 
+def _benchmark_risk_profile(
+    benchmark_closes: list[tuple[object, Decimal]] | None,
+    strategy_sharpe: float,
+) -> dict[str, object]:
+    """Risk-adjusted buy-and-hold comparison over the same bars.
+
+    A raw return comparison is not a fair test of skill: this strategy risks a
+    fraction of a percent per trade and is flat most of the time, while
+    buy-and-hold is fully exposed continuously. Compared on raw return the
+    strategy loses to any rising market and wins in any falling one regardless
+    of whether it has an edge. Sharpe is scale-free, so it compares them on
+    return per unit of risk taken.
+
+    The benchmark series is a gross price path: it excludes the overnight
+    financing a real held CFD position would pay, so it flatters buy-and-hold
+    and makes this the harder, more conservative bar.
+    """
+    if not benchmark_closes or len(benchmark_closes) < 3:
+        return {
+            "benchmark_sharpe": None,
+            "benchmark_maximum_drawdown_pct": None,
+            "beats_benchmark_risk_adjusted": None,
+        }
+    prices = pd.Series(
+        [float(value) for _, value in benchmark_closes],
+        index=[when for when, _ in benchmark_closes],
+    )
+    benchmark_returns = prices.pct_change().dropna()
+    if len(benchmark_returns) < 2:
+        return {
+            "benchmark_sharpe": None,
+            "benchmark_maximum_drawdown_pct": None,
+            "beats_benchmark_risk_adjusted": None,
+        }
+    deviation = float(benchmark_returns.std())
+    benchmark_sharpe = (
+        float(benchmark_returns.mean()) / deviation * sqrt(24 * 252) if deviation else 0.0
+    )
+    benchmark_drawdown = prices / prices.cummax() - 1
+    return {
+        "benchmark_sharpe": benchmark_sharpe,
+        "benchmark_maximum_drawdown_pct": float(benchmark_drawdown.min() * 100),
+        "beats_benchmark_risk_adjusted": bool(strategy_sharpe > benchmark_sharpe),
+    }
+
+
 def calculate_metrics(equity: list[tuple[object, Decimal]], trades: list[dict[str, object]],
                       starting_balance: Decimal, trading_costs: Decimal,
                       risk_rejections: int, *, total_bars: int = 0,
                       position_bars: int = 0, turnover: Decimal = Decimal("0"),
                       benchmark_start: Decimal | None = None,
                       benchmark_end: Decimal | None = None,
+                      benchmark_closes: list[tuple[object, Decimal]] | None = None,
                       cost_breakdown: dict[str, Decimal] | None = None) -> dict[str, object]:
     if not equity:
         return {"starting_balance": str(starting_balance), "ending_balance": str(starting_balance)}
@@ -57,6 +104,7 @@ def calculate_metrics(equity: list[tuple[object, Decimal]], trades: list[dict[st
     benchmark_return = None
     if benchmark_start and benchmark_end:
         benchmark_return = float((benchmark_end / benchmark_start - 1) * 100)
+    benchmark = _benchmark_risk_profile(benchmark_closes, sharpe)
     costs = cost_breakdown or {}
     return {
         "starting_balance": str(starting_balance),
@@ -87,6 +135,7 @@ def calculate_metrics(equity: list[tuple[object, Decimal]], trades: list[dict[st
         "exposure_time_pct": position_bars / total_bars * 100 if total_bars else 0.0,
         "risk_rejections": risk_rejections,
         "benchmark_return_pct": benchmark_return,
+        **benchmark,
         "by_side": trade_group("side") if trades else {},
         "by_exit_reason": trade_group("exit_reason") if trades else {},
         "monthly_returns_pct": {str(index.date()): float(value * 100) for index, value in monthly.items()},

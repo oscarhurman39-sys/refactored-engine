@@ -62,6 +62,9 @@ class StrategyConfig(StrictModel):
     session_end_hour_utc: int = 17
     minimum_atr: Decimal = Decimal("0.10")
     maximum_atr: Decimal = Decimal("100")
+    # Mean-reversion archetype only; ignored by breakout/trend strategies.
+    reversion_entry_atr_multiple: Decimal = Field(default=Decimal("2"), gt=0, le=10)
+    reversion_minimum_reward_multiple: Decimal = Field(default=Decimal("0.5"), gt=0, le=10)
 
 
 class RiskConfig(StrictModel):

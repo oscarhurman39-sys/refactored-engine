@@ -8,6 +8,7 @@ from typing import Iterable
 
 from refactored_engine.config.models import AppConfig
 from refactored_engine.persistence.database import Database
+from refactored_engine.strategies.base import StrategyFactory, default_strategy_factory
 from refactored_engine.strategies.cautious_gold import Bar
 from .historical_replay import HistoricalReplayEngine
 from .manifest import hash_bars, sha256_json
@@ -19,13 +20,24 @@ SENSITIVITY_PARAMETERS = {
 }
 
 
+def strategy_warmup_bars(
+    config: AppConfig, strategy_factory: StrategyFactory | None = None,
+) -> int:
+    """Warmup the configured strategy declares, rather than one archetype's
+    assumption about a four-hour trend filter."""
+    return (strategy_factory or default_strategy_factory)(config).required_hourly_bars
+
+
 def isolated_replay(config: AppConfig, bars: list[Bar], *, spread_points: Decimal,
                     starting_balance: Decimal = Decimal("100000"),
                     trading_start_at=None,
-                    information_delay_bars: int = 0) -> dict[str, object]:
+                    information_delay_bars: int = 0,
+                    strategy_factory: StrategyFactory | None = None) -> dict[str, object]:
     database = Database("sqlite:///:memory:")
     database.initialize()
-    return HistoricalReplayEngine(config, database).run(
+    return HistoricalReplayEngine(
+        config, database, strategy_factory=strategy_factory,
+    ).run(
         bars, starting_balance, spread_points, trading_start_at=trading_start_at,
         information_delay_bars=information_delay_bars,
     )
@@ -37,9 +49,10 @@ def final_holdout(
     *,
     holdout_bars: int,
     spread_points: Decimal = Decimal("10"),
+    strategy_factory: StrategyFactory | None = None,
 ) -> dict[str, object]:
     """Evaluate fixed configuration once on the final untouched period."""
-    warmup = config.strategy.trend_ema_period * 4
+    warmup = strategy_warmup_bars(config, strategy_factory)
     if holdout_bars < 1:
         raise ValueError("holdout_bars must be positive")
     if len(bars) < warmup + holdout_bars:
@@ -50,6 +63,7 @@ def final_holdout(
         bars,
         spread_points=spread_points,
         trading_start_at=holdout_start,
+        strategy_factory=strategy_factory,
     )
     return {
         "type": "final_untouched_holdout",
@@ -95,13 +109,16 @@ def compare_research_replays(
 
 
 def cost_stress(config: AppConfig, bars: list[Bar], spreads: Iterable[Decimal],
-                slippages: Iterable[Decimal]) -> dict[str, object]:
+                slippages: Iterable[Decimal],
+                strategy_factory: StrategyFactory | None = None) -> dict[str, object]:
     scenarios: list[dict[str, object]] = []
     for spread in spreads:
         for slippage in slippages:
             stressed_execution = config.execution.model_copy(update={"slippage_points": slippage})
             stressed = config.model_copy(update={"execution": stressed_execution})
-            result = isolated_replay(stressed, bars, spread_points=spread)
+            result = isolated_replay(
+                stressed, bars, spread_points=spread, strategy_factory=strategy_factory,
+            )
             scenarios.append({
                 "spread_points": str(spread), "slippage_points": str(slippage),
                 "net_profit_loss": result["metrics"]["net_profit_loss"],
@@ -120,14 +137,17 @@ def cost_stress(config: AppConfig, bars: list[Bar], spreads: Iterable[Decimal],
 
 def parameter_sensitivity(config: AppConfig, bars: list[Bar], parameter: str,
                           values: Iterable[int | Decimal],
-                          spread_points: Decimal = Decimal("10")) -> dict[str, object]:
+                          spread_points: Decimal = Decimal("10"),
+                          strategy_factory: StrategyFactory | None = None) -> dict[str, object]:
     if parameter not in SENSITIVITY_PARAMETERS:
         raise ValueError(f"Unsupported sensitivity parameter: {parameter}")
     scenarios: list[dict[str, object]] = []
     for value in values:
         strategy = config.strategy.model_copy(update={parameter: value})
         candidate = config.model_copy(update={"strategy": strategy})
-        result = isolated_replay(candidate, bars, spread_points=spread_points)
+        result = isolated_replay(
+            candidate, bars, spread_points=spread_points, strategy_factory=strategy_factory,
+        )
         scenarios.append({
             "value": str(value), "net_profit_loss": result["metrics"]["net_profit_loss"],
             "maximum_drawdown_pct": result["metrics"]["maximum_drawdown_pct"],
@@ -157,6 +177,7 @@ def parameter_sensitivity_grid(
     second_parameter: str,
     second_values: Iterable[int | Decimal],
     spread_points: Decimal = Decimal("10"),
+    strategy_factory: StrategyFactory | None = None,
 ) -> dict[str, object]:
     """Test parameter interactions without modifying approved configuration."""
     if first_parameter == second_parameter:
@@ -175,7 +196,10 @@ def parameter_sensitivity_grid(
                 update={first_parameter: first_value, second_parameter: second_value}
             )
             candidate = config.model_copy(update={"strategy": strategy})
-            result = isolated_replay(candidate, bars, spread_points=spread_points)
+            result = isolated_replay(
+                candidate, bars, spread_points=spread_points,
+                strategy_factory=strategy_factory,
+            )
             scenarios.append({
                 first_parameter: str(first_value),
                 second_parameter: str(second_value),
@@ -206,8 +230,9 @@ def walk_forward(config: AppConfig, bars: list[Bar], *, train_bars: int,
                  test_bars: int, step_bars: int | None = None,
                  spread_points: Decimal = Decimal("10"),
                  selection_parameter: str | None = None,
-                 candidate_values: Iterable[int | Decimal] | None = None) -> dict[str, object]:
-    minimum_warmup = config.strategy.trend_ema_period * 4
+                 candidate_values: Iterable[int | Decimal] | None = None,
+                 strategy_factory: StrategyFactory | None = None) -> dict[str, object]:
+    minimum_warmup = strategy_warmup_bars(config, strategy_factory)
     if train_bars < minimum_warmup:
         raise ValueError(f"train_bars must be at least {minimum_warmup}")
     if test_bars < 1:
@@ -238,6 +263,7 @@ def walk_forward(config: AppConfig, bars: list[Bar], *, train_bars: int,
                 candidate = config.model_copy(update={"strategy": strategy})
                 train_result = isolated_replay(
                     candidate, train_slice, spread_points=spread_points,
+                    strategy_factory=strategy_factory,
                 )
                 train_scores.append({
                     "value": str(value),
@@ -261,6 +287,7 @@ def walk_forward(config: AppConfig, bars: list[Bar], *, train_bars: int,
         result = isolated_replay(
             selected_config, window_bars, spread_points=spread_points,
             trading_start_at=bars[test_start].completed_at_utc,
+            strategy_factory=strategy_factory,
         )
         windows.append({
             "train_start_utc": bars[start].completed_at_utc.isoformat(),
@@ -300,9 +327,12 @@ def data_quality_stress(
     missing_every: Iterable[int] = (24, 12),
     gaps: Iterable[tuple[int, Decimal]] = (),
     spread_points: Decimal = Decimal("10"),
+    strategy_factory: StrategyFactory | None = None,
 ) -> dict[str, object]:
     """Challenge results with old information, missing bars, and price gaps."""
-    baseline = isolated_replay(config, bars, spread_points=spread_points)
+    baseline = isolated_replay(
+        config, bars, spread_points=spread_points, strategy_factory=strategy_factory,
+    )
     baseline_pnl = Decimal(str(baseline["metrics"]["net_profit_loss"]))
     baseline_trades = int(baseline["metrics"]["trade_count"])
     scenarios: list[dict[str, object]] = []
@@ -324,20 +354,25 @@ def data_quality_stress(
             raise ValueError("data delays must be positive bar counts")
         result = isolated_replay(
             config, bars, spread_points=spread_points, information_delay_bars=delay,
+            strategy_factory=strategy_factory,
         )
         record(f"information_delay_{delay}", bars, result, information_delay_bars=delay)
     for interval in missing_every:
         if interval < 2:
             raise ValueError("missing-data interval must be at least two")
         missing = [bar for index, bar in enumerate(bars) if (index + 1) % interval != 0]
-        result = isolated_replay(config, missing, spread_points=spread_points)
+        result = isolated_replay(
+            config, missing, spread_points=spread_points, strategy_factory=strategy_factory,
+        )
         record(
             f"missing_every_{interval}", missing, result,
             removed_bars=len(bars) - len(missing), interval=interval,
         )
     for index, gap_points in gaps:
         gapped = inject_gap(bars, index, gap_points, config.instrument.tick_size)
-        result = isolated_replay(config, gapped, spread_points=spread_points)
+        result = isolated_replay(
+            config, gapped, spread_points=spread_points, strategy_factory=strategy_factory,
+        )
         record(
             f"gap_{index}_{gap_points}", gapped, result,
             bar_index=index, gap_points=str(gap_points),
@@ -548,6 +583,10 @@ def fragility_verdict(
         reasons.append("Fewer than 30 closed trades")
     if Decimal(str(metrics.get("net_profit_loss", "0"))) <= 0:
         reasons.append("Baseline net result is not positive after modeled costs")
+    if metrics.get("beats_benchmark_risk_adjusted") is False:
+        reasons.append(
+            "Risk-adjusted result did not beat buy-and-hold over the same bars"
+        )
     if any(bool(report.get("fragile")) for report in sensitivity_reports):
         reasons.append("Parameter sensitivity contains a fragility warning")
     if data_quality_report and data_quality_report.get("fragile"):
