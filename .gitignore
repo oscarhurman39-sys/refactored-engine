@@ -17,3 +17,7 @@ data/*.db-*
 data/*.lock
 reports/*.json
 reports/*.xml
+
+# Lab artifacts
+data/*.db
+reports/lab.json

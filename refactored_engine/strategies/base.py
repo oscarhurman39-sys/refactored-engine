@@ -51,11 +51,14 @@ def build_strategy(strategy_id: str, config: "AppConfig") -> StrategyProtocol:
     """
     from refactored_engine.strategies.cautious_gold import CautiousGoldStrategy
     from refactored_engine.strategies.mean_reversion import MeanReversionGoldStrategy
+    from refactored_engine.strategies.trend import BreakoutStrategy, TrendFollowingStrategy
     from refactored_engine.strategies.validation import AlwaysLongStrategy
 
     registry: dict[str, Callable[[], StrategyProtocol]] = {
         CautiousGoldStrategy.strategy_id: lambda: CautiousGoldStrategy(config.strategy),
         MeanReversionGoldStrategy.strategy_id: lambda: MeanReversionGoldStrategy(config.strategy),
+        TrendFollowingStrategy.strategy_id: lambda: TrendFollowingStrategy(config.strategy),
+        BreakoutStrategy.strategy_id: lambda: BreakoutStrategy(config.strategy),
         AlwaysLongStrategy.strategy_id: lambda: AlwaysLongStrategy(config.strategy),
     }
     if strategy_id not in registry:

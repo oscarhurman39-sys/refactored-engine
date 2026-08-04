@@ -16,7 +16,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("validate-config", "initialize-db", "export-audit", "emergency-stop",
                  "replay", "experiment", "run", "shadow-run", "demo-run", "reconcile",
                  "discover-research", "collect-research", "emergency-drill",
-                 "release-evidence"):
+                 "release-evidence", "lab", "generate-data"):
         item = commands.add_parser(name)
         item.add_argument("--config", required=True)
         if name == "export-audit":
@@ -30,6 +30,22 @@ def build_parser() -> argparse.ArgumentParser:
             item.add_argument("--dependency-audit-report", required=True)
             item.add_argument("--reports-directory", default="reports")
             item.add_argument("--output", default="reports/release-evidence.json")
+        if name == "generate-data":
+            item.add_argument("--output", required=True, help="CSV to write")
+            item.add_argument("--bars", type=int, default=6000)
+            item.add_argument("--seed", type=int, default=7)
+            item.add_argument("--kind", choices=("garch", "regime"), default="garch")
+        if name == "lab":
+            item.add_argument("--input", required=True, help="Hourly OHLC CSV")
+            item.add_argument("--output", default="reports/lab.json")
+            item.add_argument(
+                "--archetypes",
+                default="cautious_gold_v1,trend_gold_v1,breakout_gold_v1,mean_reversion_gold_v1",
+                help="Comma-separated strategy ids to compare",
+            )
+            item.add_argument("--spread-points", default="30")
+            item.add_argument("--starting-balance", default="100000")
+            item.add_argument("--skip-lookahead-check", action="store_true")
         if name == "replay":
             item.add_argument("--input", required=True, help="Hourly OHLC CSV")
             item.add_argument("--output", default="reports/replay.json")
@@ -132,6 +148,67 @@ def main(argv: list[str] | None = None) -> int:
                 f"Bundle saved to {args.output}"
             )
             return 1 if report["status"] == "BLOCKED" else 0
+        if args.command == "generate-data":
+            import csv
+            from pathlib import Path
+            from refactored_engine.data.synthetic import synthetic_gold_bars
+            bars = synthetic_gold_bars(args.bars, seed=args.seed, kind=args.kind)
+            output = Path(args.output)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["timestamp", "open", "high", "low", "close"])
+                for bar in bars:
+                    writer.writerow([
+                        bar.completed_at_utc.isoformat(), bar.open,
+                        bar.high, bar.low, bar.close,
+                    ])
+            print(
+                f"Wrote {len(bars)} SYNTHETIC {args.kind} bars to {output}. "
+                "This is a plumbing fixture, never evidence about gold: a "
+                "strategy that looks profitable here has found a pattern in a "
+                "random number generator."
+            )
+            return 0
+        if args.command == "lab":
+            from decimal import Decimal
+            from pathlib import Path
+            from refactored_engine.backtest.archetype_comparison import compare_archetypes
+            from refactored_engine.data.historical import load_hourly_csv
+            if config.mode.value != "REPLAY":
+                raise ValueError("Lab command requires mode REPLAY")
+            bars = load_hourly_csv(args.input)
+            archetypes = [
+                item.strip() for item in args.archetypes.split(",") if item.strip()
+            ]
+            report = compare_archetypes(
+                config, bars, archetypes, database=database,
+                spread_points=Decimal(args.spread_points),
+                starting_balance=Decimal(args.starting_balance),
+                run_lookahead_check=not args.skip_lookahead_check,
+            )
+            output = Path(args.output)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+            print(f"Lab comparison over {report['bars']} bars "
+                  f"({report['data_start_utc']} to {report['data_end_utc']})")
+            print(f"Campaign trials so far: {report['campaign_trials_after']}")
+            for entry in report["archetypes"]:
+                if entry["status"] != "COMPLETED":
+                    print(f"  {entry['strategy_id']:<26} {entry['status']}")
+                    continue
+                metrics = entry["metrics"]
+                print(
+                    f"  {entry['strategy_id']:<26} "
+                    f"trades={metrics['trade_count']:>4}  "
+                    f"net={float(metrics['net_profit_loss']):>10.0f}  "
+                    f"sharpe={metrics['sharpe']:>6.2f}  "
+                    f"benchmark={metrics['benchmark_sharpe']:>6.2f}  "
+                    f"{entry['verdict']['verdict']}"
+                )
+            print(f"\n{report['plain_english']}")
+            print(f"Full report saved to {output}")
+            return 0
         if args.command == "replay":
             from decimal import Decimal
             from pathlib import Path
