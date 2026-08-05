@@ -538,7 +538,7 @@ class PaperRuntime:
         processed = set(self.state["processed_event_ids"])
         if bar.event_id in processed or market.event_id in processed:
             return "DUPLICATE_EVENT"
-        if market.instrument != "XAUUSD":
+        if market.instrument != self.config.instrument.canonical_symbol:
             return "INSTRUMENT_NOT_PERMITTED"
         if market.event_time_utc < bar.completed_at_utc:
             return "MARKET_PRECEDES_COMPLETED_BAR"

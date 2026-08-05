@@ -55,11 +55,11 @@ def build_strategy(strategy_id: str, config: "AppConfig") -> StrategyProtocol:
     from refactored_engine.strategies.validation import AlwaysLongStrategy
 
     registry: dict[str, Callable[[], StrategyProtocol]] = {
-        CautiousGoldStrategy.strategy_id: lambda: CautiousGoldStrategy(config.strategy),
-        MeanReversionGoldStrategy.strategy_id: lambda: MeanReversionGoldStrategy(config.strategy),
-        TrendFollowingStrategy.strategy_id: lambda: TrendFollowingStrategy(config.strategy),
-        BreakoutStrategy.strategy_id: lambda: BreakoutStrategy(config.strategy),
-        AlwaysLongStrategy.strategy_id: lambda: AlwaysLongStrategy(config.strategy),
+        CautiousGoldStrategy.strategy_id: lambda: CautiousGoldStrategy(config.strategy, config.instrument.canonical_symbol),
+        MeanReversionGoldStrategy.strategy_id: lambda: MeanReversionGoldStrategy(config.strategy, config.instrument.canonical_symbol),
+        TrendFollowingStrategy.strategy_id: lambda: TrendFollowingStrategy(config.strategy, config.instrument.canonical_symbol),
+        BreakoutStrategy.strategy_id: lambda: BreakoutStrategy(config.strategy, config.instrument.canonical_symbol),
+        AlwaysLongStrategy.strategy_id: lambda: AlwaysLongStrategy(config.strategy, config.instrument.canonical_symbol),
     }
     if strategy_id not in registry:
         raise ValueError(

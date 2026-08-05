@@ -111,7 +111,7 @@ class HistoricalReplayEngine:
             traded_this_bar = False
             execution_time = hourly[index - 1].completed_at_utc if index else bar.completed_at_utc
             open_market = MarketObservation(
-                event_id=f"replay-open-{bar.event_id}", instrument="XAUUSD",
+                event_id=f"replay-open-{bar.event_id}", instrument=self.config.instrument.canonical_symbol,
                 bid=bar.open - half_spread, ask=bar.open + half_spread,
                 event_time_utc=execution_time, received_time_utc=execution_time,
                 source="historical-replay-open", source_sequence=f"{index}:open", is_stale=False,
@@ -226,7 +226,7 @@ class HistoricalReplayEngine:
                 pending_proposal = None
 
             market = MarketObservation(
-                event_id=f"replay-market-{bar.event_id}", instrument="XAUUSD",
+                event_id=f"replay-market-{bar.event_id}", instrument=self.config.instrument.canonical_symbol,
                 bid=bar.close - half_spread, ask=bar.close + half_spread,
                 event_time_utc=bar.completed_at_utc, received_time_utc=bar.completed_at_utc,
                 source="historical-replay", source_sequence=str(index), is_stale=False,

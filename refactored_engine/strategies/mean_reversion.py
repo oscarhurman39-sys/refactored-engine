@@ -32,8 +32,9 @@ class MeanReversionGoldStrategy:
     strategy_id = "mean_reversion_gold_v1"
     strategy_version = "1.0"
 
-    def __init__(self, config: StrategyConfig) -> None:
+    def __init__(self, config: StrategyConfig, instrument: str = "XAUUSD") -> None:
         self.config = config
+        self.instrument = instrument
 
     @property
     def required_hourly_bars(self) -> int:
@@ -83,7 +84,7 @@ class MeanReversionGoldStrategy:
 
         return TradeProposal(
             proposal_id=f"proposal-{uuid4().hex}", strategy_id=self.strategy_id,
-            strategy_version=self.strategy_version, instrument="XAUUSD", side=side,
+            strategy_version=self.strategy_version, instrument=self.instrument, side=side,
             entry_style="MARKET", suggested_entry=entry, mandatory_stop=stop,
             optional_target=mean, proposal_time_utc=market.event_time_utc,
             expires_at_utc=market.event_time_utc + timedelta(hours=1),

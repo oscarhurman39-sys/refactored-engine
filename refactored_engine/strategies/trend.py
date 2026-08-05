@@ -29,8 +29,9 @@ class TrendFollowingStrategy:
     strategy_id = "trend_gold_v1"
     strategy_version = "1.0"
 
-    def __init__(self, config: StrategyConfig) -> None:
+    def __init__(self, config: StrategyConfig, instrument: str = "XAUUSD") -> None:
         self.config = config
+        self.instrument = instrument
 
     @property
     def required_hourly_bars(self) -> int:
@@ -77,7 +78,7 @@ class TrendFollowingStrategy:
         target = entry + target_distance if side == Side.BUY else entry - target_distance
         return TradeProposal(
             proposal_id=f"proposal-{uuid4().hex}", strategy_id=self.strategy_id,
-            strategy_version=self.strategy_version, instrument="XAUUSD", side=side,
+            strategy_version=self.strategy_version, instrument=self.instrument, side=side,
             entry_style="MARKET", suggested_entry=entry, mandatory_stop=stop,
             optional_target=target, proposal_time_utc=market.event_time_utc,
             expires_at_utc=market.event_time_utc + timedelta(hours=1),
@@ -101,8 +102,9 @@ class BreakoutStrategy:
     strategy_id = "breakout_gold_v1"
     strategy_version = "1.0"
 
-    def __init__(self, config: StrategyConfig) -> None:
+    def __init__(self, config: StrategyConfig, instrument: str = "XAUUSD") -> None:
         self.config = config
+        self.instrument = instrument
 
     @property
     def required_hourly_bars(self) -> int:
@@ -139,7 +141,7 @@ class BreakoutStrategy:
         target = entry + target_distance if side == Side.BUY else entry - target_distance
         return TradeProposal(
             proposal_id=f"proposal-{uuid4().hex}", strategy_id=self.strategy_id,
-            strategy_version=self.strategy_version, instrument="XAUUSD", side=side,
+            strategy_version=self.strategy_version, instrument=self.instrument, side=side,
             entry_style="MARKET", suggested_entry=entry, mandatory_stop=stop,
             optional_target=target, proposal_time_utc=market.event_time_utc,
             expires_at_utc=market.event_time_utc + timedelta(hours=1),

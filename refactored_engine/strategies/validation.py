@@ -32,6 +32,7 @@ class AlwaysLongStrategy:
     def __init__(
         self,
         config: StrategyConfig,
+        instrument: str = "XAUUSD",
         stop_distance: Decimal = Decimal("40"),
     ) -> None:
         """`stop_distance` must stay inside `risk.maximum_stop_distance_points`
@@ -39,6 +40,7 @@ class AlwaysLongStrategy:
         measures nothing. It must also be wider than the price path being
         tested, so the position is never stopped out."""
         self.config = config
+        self.instrument = instrument
         self.stop_distance = stop_distance
         self._proposed = False
 
@@ -58,7 +60,7 @@ class AlwaysLongStrategy:
         entry = market.ask
         return TradeProposal(
             proposal_id=f"proposal-{uuid4().hex}", strategy_id=self.strategy_id,
-            strategy_version=self.strategy_version, instrument="XAUUSD", side=Side.BUY,
+            strategy_version=self.strategy_version, instrument=self.instrument, side=Side.BUY,
             entry_style="MARKET", suggested_entry=entry,
             mandatory_stop=entry - self.stop_distance,
             optional_target=None, proposal_time_utc=market.event_time_utc,
